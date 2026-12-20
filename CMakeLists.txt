@@ -1,0 +1,109 @@
+cmake_minimum_required(VERSION 3.16)
+
+project(photoHelper VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+# Versione mostrata nell'app e usata dall'aggiornamento automatico.
+# In CI viene impostata dal tag della release (es. -DPHOTOHELPER_VERSION=1.2.0).
+set(PHOTOHELPER_VERSION "${PROJECT_VERSION}" CACHE STRING "Versione dell'applicazione")
+# Repository GitHub da cui scaricare gli aggiornamenti (owner/nome).
+set(PHOTOHELPER_UPDATE_REPO "ABregoli/photoHelper" CACHE STRING "Repository GitHub per gli aggiornamenti")
+option(PHOTOHELPER_STATIC_FLTK "Collega FLTK staticamente (eseguibile portabile)" OFF)
+option(PHOTOHELPER_BUILD_TESTS "Compila i test del motore" ON)
+
+# --------------------------------------------------------------------- libreria core (senza GUI)
+add_library(photohelper_core STATIC
+  src/core/Equipment.cpp
+  src/core/Scene.cpp
+  src/core/Updater.cpp
+  src/ai/SettingsEngine.cpp
+)
+target_include_directories(photohelper_core PUBLIC src)
+target_compile_definitions(photohelper_core PUBLIC
+  PHOTOHELPER_VERSION="${PHOTOHELPER_VERSION}"
+  PHOTOHELPER_UPDATE_REPO="${PHOTOHELPER_UPDATE_REPO}")
+if(WIN32)
+  target_link_libraries(photohelper_core PUBLIC urlmon wininet)
+endif()
+if(MSVC)
+  target_compile_options(photohelper_core PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(photohelper_core PRIVATE -Wall -Wextra)
+endif()
+
+# --------------------------------------------------------------------- FLTK
+# Prima il pacchetto CMake di FLTK (1.3.x installato da sorgenti, 1.4.x, vcpkg, MSYS2),
+# poi il modulo FindFLTK di CMake (pacchetti di sistema Linux).
+find_program(PH_FLTK_CONFIG fltk-config)
+if(PHOTOHELPER_STATIC_FLTK AND PH_FLTK_CONFIG AND NOT WIN32)
+  # Eseguibile Linux portabile: libfltk.a + librerie X11 di sistema.
+  execute_process(COMMAND ${PH_FLTK_CONFIG} --cxxflags OUTPUT_VARIABLE PH_FLTK_CXX OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(COMMAND ${PH_FLTK_CONFIG} --ldstaticflags OUTPUT_VARIABLE PH_FLTK_STATIC OUTPUT_STRIP_TRAILING_WHITESPACE)
+  separate_arguments(PH_FLTK_LIBS UNIX_COMMAND "${PH_FLTK_STATIC}")
+  string(REGEX MATCHALL "-I[^ ]+" PH_FLTK_INC_FLAGS "${PH_FLTK_CXX}")
+  string(REPLACE "-I" "" PH_FLTK_INCLUDES "${PH_FLTK_INC_FLAGS}")
+else()
+  find_package(FLTK CONFIG QUIET)
+  if(TARGET fltk::fltk)
+    set(PH_FLTK_LIBS fltk::fltk)
+  elseif(TARGET fltk)
+    set(PH_FLTK_LIBS fltk)
+    if(FLTK_INCLUDE_DIRS)
+      set(PH_FLTK_INCLUDES ${FLTK_INCLUDE_DIRS})
+    endif()
+  else()
+    set(FLTK_SKIP_OPENGL ON)
+    set(FLTK_SKIP_FORMS ON)
+    set(FLTK_SKIP_IMAGES ON)
+    set(FLTK_SKIP_FLUID ON)
+    find_package(FLTK REQUIRED)
+    set(PH_FLTK_INCLUDES ${FLTK_INCLUDE_DIR})
+    set(PH_FLTK_LIBS ${FLTK_LIBRARIES})
+  endif()
+endif()
+
+find_package(Threads REQUIRED)
+
+# --------------------------------------------------------------------- applicazione
+add_executable(photoHelper WIN32
+  src/main.cpp
+  src/ui/DockPanel.cpp
+  src/ui/MainWindow.cpp
+  src/ui/PalettePanel.cpp
+  src/ui/PropertiesPanel.cpp
+  src/ui/ResultsPanel.cpp
+  src/ui/SceneCanvas.cpp
+)
+if(WIN32)
+  target_sources(photoHelper PRIVATE resources/photoHelper.rc)
+endif()
+target_include_directories(photoHelper PRIVATE src)
+target_include_directories(photoHelper SYSTEM PRIVATE ${PH_FLTK_INCLUDES})
+target_link_libraries(photoHelper PRIVATE photohelper_core ${PH_FLTK_LIBS} Threads::Threads)
+if(MINGW)
+  target_link_options(photoHelper PRIVATE -static -static-libgcc -static-libstdc++)
+endif()
+if(MSVC)
+  target_compile_options(photoHelper PRIVATE /W4 /utf-8)
+else()
+  target_compile_options(photoHelper PRIVATE -Wall -Wextra)
+endif()
+
+install(TARGETS photoHelper RUNTIME DESTINATION bin)
+
+# --------------------------------------------------------------------- test
+if(PHOTOHELPER_BUILD_TESTS)
+  enable_testing()
+  add_executable(photohelper_tests tests/test_main.cpp)
+  target_link_libraries(photohelper_tests PRIVATE photohelper_core)
+  if(MINGW)
+    target_link_options(photohelper_tests PRIVATE -static)
+  endif()
+  add_test(NAME engine COMMAND photohelper_tests)
+endif()

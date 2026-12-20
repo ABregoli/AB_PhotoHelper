@@ -1,0 +1,105 @@
+name: Build
+
+# - ad ogni push / pull request: compila Linux e Windows ed esegue i test
+# - ad ogni tag vX.Y.Z: pubblica una release GitHub con gli eseguibili usati
+#   dall'aggiornamento automatico dell'app (photoHelper-linux-x64, photoHelper-windows-x64.exe)
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake g++ libfltk1.3-dev libxcursor-dev libxfixes-dev libxft-dev libxinerama-dev
+      - name: Versione
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"; else echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"; fi
+      - name: Compila e testa
+        run: |
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPHOTOHELPER_STATIC_FLTK=ON -DPHOTOHELPER_VERSION=${{ steps.ver.outputs.version }}
+          cmake --build build -j"$(nproc)"
+          ctest --test-dir build --output-on-failure
+          strip -o photoHelper-linux-x64 build/photoHelper
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photoHelper-linux-x64
+          path: photoHelper-linux-x64
+
+  windows:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dipendenze (MinGW-w64)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake mingw-w64
+      - name: Cache FLTK per Windows
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: deps/fltk-mingw
+          key: fltk-1.3.9-mingw-${{ hashFiles('scripts/build-fltk-mingw.sh', 'cmake/mingw-w64-x86_64.cmake') }}
+      - name: Compila FLTK
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: ./scripts/build-fltk-mingw.sh deps/fltk-mingw
+      - name: Versione
+        id: ver
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"; else echo "version=0.0.0-dev" >> "$GITHUB_OUTPUT"; fi
+      - name: Compila
+        run: |
+          cmake -S . -B build-win -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/mingw-w64-x86_64.cmake \
+            -DFLTK_DIR="$PWD/deps/fltk-mingw/CMake" -DFLTK_MINGW_PREFIX="$PWD/deps/fltk-mingw" \
+            -DPHOTOHELPER_VERSION=${{ steps.ver.outputs.version }}
+          cmake --build build-win -j"$(nproc)"
+          x86_64-w64-mingw32-strip -o photoHelper-windows-x64.exe build-win/photoHelper.exe
+          cp build-win/photohelper_tests.exe photohelper_tests.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photoHelper-windows-x64
+          path: |
+            photoHelper-windows-x64.exe
+            photohelper_tests.exe
+
+  windows-test:
+    # I test del motore vengono eseguiti anche su un vero Windows.
+    needs: windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: photoHelper-windows-x64
+      - name: Test
+        run: .\photohelper_tests.exe
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows, windows-test]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Pubblica la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          chmod +x photoHelper-linux-x64
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "photoHelper $GITHUB_REF_NAME" \
+            --generate-notes photoHelper-linux-x64 photoHelper-windows-x64.exe

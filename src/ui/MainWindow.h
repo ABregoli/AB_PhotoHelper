@@ -1,0 +1,56 @@
+#pragma once
+
+#include "ai/SettingsEngine.h"
+#include "core/Scene.h"
+#include "core/Updater.h"
+
+#include <FL/Fl_Box.H>
+#include <FL/Fl_Double_Window.H>
+#include <FL/Fl_Menu_Bar.H>
+
+namespace ph {
+
+class DockPanel;
+class SceneCanvas;
+class PalettePanel;
+class PropertiesPanel;
+class ResultsPanel;
+
+class MainWindow : public Fl_Double_Window {
+public:
+    MainWindow(int w, int h);
+    ~MainWindow() override;
+
+    void resize(int x, int y, int w, int h) override;
+    void loadExampleScene();
+    // Controlla gli aggiornamenti in background; silent = nessun messaggio se non ci sono novità.
+    void checkForUpdates(bool silent);
+
+private:
+    void doLayout();
+    void recompute();
+    void setStatus(const std::string& text);
+    void updateMenuToggles();
+
+    static void menuCb(Fl_Widget*, void*);
+    static void layoutTimer(void* self);
+    static void onUpdateChecked(void* data);
+    static void onUpdateInstalled(void* data);
+
+    Scene scene_;
+    SettingsEngine engine_;
+    Updater updater_;
+    Fl_Menu_Bar* menu_;
+    SceneCanvas* canvas_;
+    DockPanel* leftDock_;
+    DockPanel* rightDock_;
+    DockPanel* bottomDock_;
+    PalettePanel* palette_;
+    PropertiesPanel* properties_;
+    ResultsPanel* results_;
+    Fl_Box* status_;
+    std::string statusText_;
+    bool updateBusy_ = false;
+};
+
+}  // namespace ph

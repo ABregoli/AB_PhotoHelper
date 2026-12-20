@@ -1,0 +1,23 @@
+// Informazioni di versione per l'eseguibile Windows.
+#include <winver.h>
+
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS VOS_NT_WINDOWS32
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "041004B0"
+    BEGIN
+      VALUE "FileDescription", "photoHelper - impostazioni fotografiche consigliate"
+      VALUE "ProductName", "photoHelper"
+      VALUE "OriginalFilename", "photoHelper.exe"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x0410, 1200
+  END
+END

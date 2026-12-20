@@ -1,0 +1,410 @@
+#include "MainWindow.h"
+
+#include "DockPanel.h"
+#include "PalettePanel.h"
+#include "PropertiesPanel.h"
+#include "ResultsPanel.h"
+#include "SceneCanvas.h"
+
+#include <FL/Fl.H>
+#include <FL/Fl_Native_File_Chooser.H>
+#include <FL/fl_ask.H>
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <thread>
+
+#ifndef PHOTOHELPER_UPDATE_REPO
+#  define PHOTOHELPER_UPDATE_REPO "ABregoli/photoHelper"
+#endif
+
+namespace ph {
+
+namespace {
+constexpr int kMenuH = 26;
+constexpr int kStatusH = 22;
+
+enum Action {
+    ActNew = 1,
+    ActOpen,
+    ActSave,
+    ActExample,
+    ActQuit,
+    ActTogglePalette,
+    ActToggleProps,
+    ActToggleResults,
+    ActPinAll,
+    ActAutoHideAll,
+    ActResetView,
+    ActCheckUpdates,
+    ActAbout
+};
+
+int idxPalette = -1, idxProps = -1, idxResults = -1;
+
+struct UpdateJob {
+    MainWindow* win;
+    Updater* updater;
+    bool silent;
+    ReleaseInfo info;
+    bool installed = false;
+    std::string error;
+};
+
+constexpr double kPi = 3.14159265358979323846;
+void lookAt(SceneElement& e, double tx, double ty) { e.angleDeg = std::atan2(ty - e.y, tx - e.x) * 180.0 / kPi; }
+}  // namespace
+
+MainWindow::MainWindow(int W, int H)
+    : Fl_Double_Window(W, H, "photoHelper"), updater_(PHOTOHELPER_UPDATE_REPO) {
+    size_range(900, 600);
+    color(fl_rgb_color(236, 238, 242));
+
+    menu_ = new Fl_Menu_Bar(0, 0, W, kMenuH);
+    menu_->box(FL_FLAT_BOX);
+    menu_->color(fl_rgb_color(245, 246, 248));
+    auto act = [](int a) { return reinterpret_cast<void*>(static_cast<intptr_t>(a)); };
+    menu_->add("&File/&Nuova scena", FL_COMMAND + 'n', menuCb, act(ActNew));
+    menu_->add("&File/&Apri scena...", FL_COMMAND + 'o', menuCb, act(ActOpen));
+    menu_->add("&File/&Salva scena...", FL_COMMAND + 's', menuCb, act(ActSave), FL_MENU_DIVIDER);
+    menu_->add("&File/Scena di &esempio (ritratto)", 0, menuCb, act(ActExample), FL_MENU_DIVIDER);
+    menu_->add("&File/&Esci", FL_COMMAND + 'q', menuCb, act(ActQuit));
+    idxPalette = menu_->add("&Visualizza/Elenco &elementi", FL_F + 9, menuCb, act(ActTogglePalette), FL_MENU_TOGGLE | FL_MENU_VALUE);
+    idxProps = menu_->add("&Visualizza/&Caratteristiche", FL_F + 10, menuCb, act(ActToggleProps), FL_MENU_TOGGLE | FL_MENU_VALUE);
+    idxResults = menu_->add("&Visualizza/&Impostazioni consigliate", FL_F + 11, menuCb, act(ActToggleResults),
+                            FL_MENU_TOGGLE | FL_MENU_VALUE | FL_MENU_DIVIDER);
+    menu_->add("&Visualizza/&Ancora tutti i pannelli", 0, menuCb, act(ActPinAll));
+    menu_->add("&Visualizza/Tutti i pannelli a &scomparsa", 0, menuCb, act(ActAutoHideAll), FL_MENU_DIVIDER);
+    menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
+    menu_->add("&Aiuto/Controlla &aggiornamenti...", 0, menuCb, act(ActCheckUpdates));
+    menu_->add("&Aiuto/&Informazioni su photoHelper", 0, menuCb, act(ActAbout));
+
+    // Il piano va aggiunto prima dei pannelli: così i pannelli a scomparsa si disegnano sopra.
+    canvas_ = new SceneCanvas(0, kMenuH, W, H - kMenuH - kStatusH, scene_);
+
+    bottomDock_ = new DockPanel(DockPanel::Side::Bottom, "Impostazioni consigliate (motore AI)", 230);
+    bottomDock_->content()->begin();
+    Fl_Group* bc = bottomDock_->content();
+    results_ = new ResultsPanel(bc->x(), bc->y(), bc->w(), bc->h());
+    bottomDock_->content()->end();
+    bottomDock_->content()->resizable(results_);
+    bottomDock_->end();
+
+    leftDock_ = new DockPanel(DockPanel::Side::Left, "Elementi", 250);
+    leftDock_->content()->begin();
+    Fl_Group* lc = leftDock_->content();
+    palette_ = new PalettePanel(lc->x(), lc->y(), lc->w(), lc->h());
+    leftDock_->content()->end();
+    leftDock_->content()->resizable(palette_);
+    leftDock_->end();
+
+    rightDock_ = new DockPanel(DockPanel::Side::Right, "Caratteristiche", 320);
+    rightDock_->content()->begin();
+    Fl_Group* rc = rightDock_->content();
+    properties_ = new PropertiesPanel(rc->x(), rc->y(), rc->w(), rc->h(), scene_);
+    rightDock_->content()->end();
+    rightDock_->content()->resizable(properties_);
+    rightDock_->end();
+
+    status_ = new Fl_Box(0, H - kStatusH, W, kStatusH);
+    status_->box(FL_FLAT_BOX);
+    status_->color(fl_rgb_color(52, 62, 82));
+    status_->labelcolor(FL_WHITE);
+    status_->labelsize(12);
+    status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
+    end();
+    resizable(canvas_);
+
+    for (DockPanel* d : {leftDock_, rightDock_, bottomDock_})
+        d->onLayoutChanged = [this] {
+            // Rimandato: il cambio di stato arriva spesso dall'interno della gestione di un evento.
+            Fl::remove_timeout(layoutTimer, this);
+            Fl::add_timeout(0, layoutTimer, this);
+        };
+
+    palette_->list()->onActivate = [this](ElementKind k) { canvas_->addAtCenter(k); };
+    canvas_->onSelectionChanged = [this](int id) { properties_->showElement(id); };
+    canvas_->onSceneChanged = [this] {
+        properties_->refreshValues();
+        recompute();
+    };
+    properties_->onChanged = [this] {
+        canvas_->redraw();
+        recompute();
+    };
+    properties_->onSelect = [this](int id) { canvas_->select(id); };
+    properties_->onDelete = [this](int id) {
+        scene_.remove(id);
+        canvas_->select(0);
+        properties_->showElement(0);
+        canvas_->redraw();
+        recompute();
+    };
+
+    doLayout();
+    recompute();
+}
+
+MainWindow::~MainWindow() = default;
+
+void MainWindow::resize(int X, int Y, int W, int H) {
+    Fl_Window::resize(X, Y, W, H);  // posizionamento dei figli gestito da doLayout
+    doLayout();
+}
+
+void MainWindow::doLayout() {
+    const int W = w(), H = h();
+    menu_->resize(0, 0, W, kMenuH);
+    status_->resize(0, H - kStatusH, W, kStatusH);
+    const int top = kMenuH, bottom = H - kStatusH;
+
+    const int leftSpace = leftDock_->layoutSize();
+    const int rightSpace = rightDock_->layoutSize();
+    const int bottomSpace = bottomDock_->layoutSize();
+
+    // Il pannello inferiore occupa la larghezza tra i pannelli laterali.
+    const int midX = leftSpace, midW = W - leftSpace - rightSpace;
+    canvas_->resize(midX, top, std::max(50, midW), std::max(50, bottom - top - bottomSpace));
+
+    auto place = [&](DockPanel* d, int x, int y, int w, int h) {
+        if (d->hiddenPanel()) {
+            d->hide();
+            return;
+        }
+        d->show();
+        d->resize(x, y, w, h);
+    };
+    // Laterali: se a scomparsa ed espansi si sovrappongono al piano.
+    const int lw = (leftDock_->pinned() || leftDock_->expanded()) ? leftDock_->openSize() : DockPanel::kTabSize;
+    place(leftDock_, 0, top, lw, bottom - top);
+    const int rw = (rightDock_->pinned() || rightDock_->expanded()) ? rightDock_->openSize() : DockPanel::kTabSize;
+    place(rightDock_, W - rw, top, rw, bottom - top);
+    const int bh = (bottomDock_->pinned() || bottomDock_->expanded()) ? bottomDock_->openSize() : DockPanel::kTabSize;
+    place(bottomDock_, midX, bottom - bh, std::max(50, midW), bh);
+
+    // Ordine di disegno: i pannelli espansi in sovrimpressione vanno in cima.
+    for (DockPanel* d : {bottomDock_, leftDock_, rightDock_})
+        if (!d->pinned() && d->expanded()) {
+            remove(d);
+            add(d);
+        }
+    // La barra di stato resta sopra a tutto.
+    remove(status_);
+    add(status_);
+    redraw();
+}
+
+void MainWindow::layoutTimer(void* self) {
+    auto* w = static_cast<MainWindow*>(self);
+    w->doLayout();
+    w->updateMenuToggles();
+}
+
+void MainWindow::updateMenuToggles() {
+    auto set = [&](int idx, bool on) {
+        if (idx < 0) return;
+        Fl_Menu_Item& item = const_cast<Fl_Menu_Item&>(menu_->menu()[idx]);
+        if (on)
+            item.set();
+        else
+            item.clear();
+    };
+    set(idxPalette, !leftDock_->hiddenPanel());
+    set(idxProps, !rightDock_->hiddenPanel());
+    set(idxResults, !bottomDock_->hiddenPanel());
+}
+
+void MainWindow::setStatus(const std::string& text) {
+    statusText_ = "  " + text;
+    status_->label(statusText_.c_str());
+    status_->redraw();
+}
+
+void MainWindow::recompute() {
+    const Recommendation r = engine_.compute(scene_);
+    results_->show(r);
+    if (r.valid) {
+        char buf[200];
+        std::snprintf(buf, sizeof buf, "%s   %s   ISO %d   %dK", SettingsEngine::formatAperture(r.aperture).c_str(),
+                      SettingsEngine::formatShutter(r.shutterS).c_str(), r.iso, r.whiteBalanceK);
+        canvas_->setOverlay(buf);
+        setStatus(std::string("Consiglio: ") + buf + "   |   " + std::to_string(scene_.elements().size()) +
+                  " elementi sul piano   |   photoHelper " + Updater::currentVersion().str());
+    } else {
+        canvas_->setOverlay("");
+        setStatus(r.error + "   |   photoHelper " + Updater::currentVersion().str());
+    }
+}
+
+void MainWindow::loadExampleScene() {
+    scene_.clear();
+    scene_.goal = ShootGoal::Portrait;
+    scene_.ambient = Ambient::DimIndoor;
+    SceneElement& backdrop = scene_.add(ElementKind::Backdrop, 4.6, 0);
+    backdrop.angleDeg = 180;
+    SceneElement& person = scene_.add(ElementKind::Person, 3.2, 0);
+    person.angleDeg = 180;
+    const double px = person.x, py = person.y;
+    SceneElement& key = scene_.add(ElementKind::Softbox, 2.2, -1.2);
+    lookAt(key, px, py);
+    key.powerPct = 70;
+    SceneElement& refl = scene_.add(ElementKind::Reflector, 2.6, 1.0);
+    lookAt(refl, px, py);
+    SceneElement& hair = scene_.add(ElementKind::LedPanel, 4.2, -1.0);
+    lookAt(hair, px, py);
+    hair.powerPct = 40;
+    SceneElement& cam = scene_.add(ElementKind::ShootPoint, 0, 0);
+    const auto& db = EquipmentDatabase::instance();
+    for (int li : db.lensesForCamera(cam.cameraIndex))
+        if (db.lenses()[li].isPrime() && db.lenses()[li].focalMin == 50) {
+            cam.lensIndex = li;
+            cam.focalMm = 50;
+        }
+    canvas_->resetView();
+    canvas_->select(0);
+    properties_->showElement(0);
+    canvas_->redraw();
+    recompute();
+}
+
+void MainWindow::menuCb(Fl_Widget* w, void* data) {
+    auto* self = static_cast<MainWindow*>(w->window());
+    const int action = static_cast<int>(reinterpret_cast<intptr_t>(data));
+    switch (action) {
+        case ActNew:
+            self->scene_.clear();
+            self->canvas_->select(0);
+            self->properties_->showElement(0);
+            self->canvas_->redraw();
+            self->recompute();
+            break;
+        case ActOpen:
+        case ActSave: {
+            Fl_Native_File_Chooser fc;
+            fc.title(action == ActOpen ? "Apri scena" : "Salva scena");
+            fc.type(action == ActOpen ? Fl_Native_File_Chooser::BROWSE_FILE : Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
+            fc.filter("Scene photoHelper\t*.phs");
+            if (action == ActSave) fc.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM | Fl_Native_File_Chooser::USE_FILTER_EXT);
+            if (fc.show() != 0) break;
+            std::string path = fc.filename();
+            if (action == ActSave) {
+                if (path.size() < 4 || path.substr(path.size() - 4) != ".phs") path += ".phs";
+                if (!self->scene_.save(path)) fl_alert("Impossibile salvare la scena in\n%s", path.c_str());
+            } else {
+                if (!self->scene_.load(path)) {
+                    fl_alert("Il file non è una scena photoHelper valida:\n%s", path.c_str());
+                } else {
+                    self->canvas_->select(0);
+                    self->properties_->showElement(0);
+                    self->canvas_->redraw();
+                    self->recompute();
+                }
+            }
+            break;
+        }
+        case ActExample: self->loadExampleScene(); break;
+        case ActQuit: self->hide(); break;
+        case ActTogglePalette: self->leftDock_->setHidden(!self->leftDock_->hiddenPanel()); break;
+        case ActToggleProps: self->rightDock_->setHidden(!self->rightDock_->hiddenPanel()); break;
+        case ActToggleResults: self->bottomDock_->setHidden(!self->bottomDock_->hiddenPanel()); break;
+        case ActPinAll:
+            for (DockPanel* d : {self->leftDock_, self->rightDock_, self->bottomDock_}) {
+                d->setHidden(false);
+                d->setPinned(true);
+            }
+            break;
+        case ActAutoHideAll:
+            for (DockPanel* d : {self->leftDock_, self->rightDock_, self->bottomDock_}) {
+                d->setPinned(false);
+                d->setExpanded(false);
+            }
+            break;
+        case ActResetView: self->canvas_->resetView(); break;
+        case ActCheckUpdates: self->checkForUpdates(false); break;
+        case ActAbout:
+            fl_message_title("Informazioni");
+            fl_message("photoHelper %s\n\nAssistente per scegliere le impostazioni della fotocamera.\n"
+                       "Disponi luci, schermi e soggetti sul piano, aggiungi il punto di scatto\n"
+                       "con fotocamera e obiettivo: il motore AI calcola diaframma, tempo, ISO\n"
+                       "e bilanciamento del bianco consigliati.\n\nAggiornamenti: github.com/%s",
+                       Updater::currentVersion().str().c_str(), PHOTOHELPER_UPDATE_REPO);
+            break;
+        default: break;
+    }
+}
+
+// ------------------------------------------------------------------ aggiornamenti
+
+void MainWindow::checkForUpdates(bool silent) {
+    if (updateBusy_) return;
+    updateBusy_ = true;
+    if (!silent) setStatus("Controllo aggiornamenti in corso...");
+    auto* job = new UpdateJob{this, &updater_, silent, {}, false, {}};
+    std::thread([job] {
+        job->info = job->updater->checkLatest();
+        Fl::awake(onUpdateChecked, job);
+    }).detach();
+}
+
+void MainWindow::onUpdateChecked(void* data) {
+    auto* job = static_cast<UpdateJob*>(data);
+    MainWindow* self = job->win;
+    const ReleaseInfo& info = job->info;
+    const Version current = Updater::currentVersion();
+    if (!info.ok) {
+        self->updateBusy_ = false;
+        self->recompute();
+        if (!job->silent) fl_alert("Controllo aggiornamenti non riuscito.\n%s", info.error.c_str());
+        delete job;
+        return;
+    }
+    if (!(current < info.version)) {
+        self->updateBusy_ = false;
+        self->recompute();
+        if (!job->silent) fl_message("Stai usando l'ultima versione (%s).", current.str().c_str());
+        delete job;
+        return;
+    }
+    std::string notes = info.notes.substr(0, 600);
+    if (info.assetUrl.empty()) {
+        self->updateBusy_ = false;
+        fl_message("È disponibile photoHelper %s, ma senza un pacchetto per questo sistema.\nScaricalo da:\n%s",
+                   info.version.str().c_str(), info.pageUrl.c_str());
+        delete job;
+        return;
+    }
+    const int choice = fl_choice("È disponibile photoHelper %s (in uso: %s).\n\n%s\n\nVuoi scaricarlo e installarlo ora?",
+                                 "Più tardi", "Aggiorna ora", nullptr, info.version.str().c_str(), current.str().c_str(),
+                                 notes.c_str());
+    if (choice != 1) {
+        self->updateBusy_ = false;
+        delete job;
+        return;
+    }
+    self->setStatus("Download dell'aggiornamento " + info.version.str() + " in corso...");
+    std::thread([job] {
+        job->installed = job->updater->downloadAndInstall(job->info, job->error);
+        Fl::awake(onUpdateInstalled, job);
+    }).detach();
+}
+
+void MainWindow::onUpdateInstalled(void* data) {
+    auto* job = static_cast<UpdateJob*>(data);
+    MainWindow* self = job->win;
+    self->updateBusy_ = false;
+    if (!job->installed) {
+        fl_alert("Aggiornamento non riuscito:\n%s", job->error.c_str());
+        self->recompute();
+    } else if (fl_choice("photoHelper %s è stato installato.\nRiavviare ora l'applicazione?", "Più tardi", "Riavvia",
+                         nullptr, job->info.version.str().c_str()) == 1) {
+        delete job;
+        Updater::restart();
+        return;
+    } else {
+        self->setStatus("Aggiornamento installato: sarà attivo al prossimo avvio.");
+    }
+    delete job;
+}
+
+}  // namespace ph
