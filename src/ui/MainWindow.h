@@ -20,6 +20,7 @@ class PropertiesPanel;
 class ResultsPanel;
 class EquipmentCatalog;
 class ShotPreviewWindow;
+class AssistantWindow;
 
 class MainWindow : public Fl_Double_Window {
 public:
@@ -71,6 +72,8 @@ private:
     bool updateBusy_ = false;
     EquipmentCatalog* catalog_ = nullptr;
     ShotPreviewWindow* preview_ = nullptr;
+    AssistantWindow* assistant_ = nullptr;
+    void openAssistant();
     Recommendation lastRec_;
     void openPreview(int tab);
     void sceneModifiedExternally();

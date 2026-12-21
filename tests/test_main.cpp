@@ -1,6 +1,9 @@
 // Test del motore di calcolo e dei componenti non grafici (nessuna dipendenza esterna).
 
+#include "ai/AiDataset.h"
+#include "ai/AiPrompt.h"
 #include "ai/ComputeBackend.h"
+#include "ai/LocalLlm.h"
 #include "ai/SettingsEngine.h"
 #include "core/Equipment.h"
 #include "core/Locations.h"
@@ -14,6 +17,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <sstream>
 #include <vector>
 #include <string>
 
@@ -482,6 +486,54 @@ void testCommercialLightsAndProps() {
     CHECK(meanOf(a.raw) > meanOf(b.raw));
 }
 
+void testAiPromptAndDataset() {
+    // Risposta del motore -> testo -> impostazioni lette di nuovo.
+    Scene s = portraitScene();
+    const Recommendation r = SettingsEngine().compute(s);
+    CHECK(r.valid);
+    const std::string prompt = aiScenePrompt(s, r);
+    CHECK(prompt.find("Scatto: ritratto") != std::string::npos);
+    CHECK(prompt.find("Luce: softbox") != std::string::npos);
+    CHECK(prompt.find("Luce totale sul soggetto") != std::string::npos);
+    CHECK(prompt.find("Canon") == std::string::npos);  // niente marche: solo capacità in numeri
+    AiSettings a;
+    CHECK(parseAiAnswer(aiAnswer(r), a));
+    CHECK(std::fabs(a.aperture - r.aperture) < 0.051 && a.iso == r.iso && a.whiteBalanceK == r.whiteBalanceK);
+    CHECK(std::fabs(std::log2(a.shutterS / r.shutterS)) < 0.05);
+    CHECK(parseAiAnswer("Diaframma f/8 | Tempo 2\" | ISO 100 | Bianco 5600 K", a) && std::fabs(a.shutterS - 2) < 1e-9);
+    CHECK(!parseAiAnswer("non so", a));
+
+    // Dataset: righe JSON riproducibili con lo stesso seme.
+    std::ostringstream d1, d2;
+    CHECK(writeAiDataset(20, 5, d1) == 20);
+    writeAiDataset(20, 5, d2);
+    CHECK(d1.str() == d2.str());
+    CHECK(d1.str().find("{\"prompt\": \"<scena>\\n") == 0);
+    CHECK(d1.str().find("<fine>\"}") != std::string::npos);
+
+    // Modello locale (se c'è il modello mini nel repository): deve dare impostazioni sensate.
+    std::string model = PHOTOHELPER_SOURCE_DIR "/models/photohelper-mini.gguf";
+    if (const char* env = std::getenv("PHOTOHELPER_TEST_MODEL")) model = env;
+    std::FILE* f = std::fopen(model.c_str(), "rb");
+    if (!LocalLlm::available() || !f) {
+        std::printf("Modello locale non disponibile: test llama.cpp saltati\n");
+        if (f) std::fclose(f);
+        return;
+    }
+    std::fclose(f);
+    LocalLlm llm;
+    std::string err, out;
+    CHECK(llm.load(model, err));
+    CHECK(llm.isPhotoHelperModel());
+    CHECK(llm.generate(aiChatPrompt(prompt), 120, kAiAnswerEnd, out, err));
+    AiSettings m;
+    CHECK(parseAiAnswer(out, m));
+    const double evModel = std::log2(m.aperture * m.aperture / std::max(1e-6, m.shutterS)) - std::log2(std::max(1, m.iso) / 100.0);
+    const double evEngine = std::log2(r.aperture * r.aperture / r.shutterS) - std::log2(r.iso / 100.0);
+    CHECK(std::fabs(evModel - evEngine) < 1.5);
+    std::printf("Modello locale: %s\n", out.substr(0, out.find('\n')).c_str());
+}
+
 void testShotRender() {
     Scene s = portraitScene();
     const Recommendation r = SettingsEngine().compute(s);
@@ -712,6 +764,7 @@ int main() {
     testLocations();
     testShotRender();
     testCommercialLightsAndProps();
+    testAiPromptAndDataset();
     testExifAndEmbeddedJpeg();
     testPhotoAnalysis();
     testGpuMatchesCpu();

@@ -3,6 +3,7 @@ name: Build
 # - ad ogni push / pull request: compila Linux e Windows ed esegue i test
 # - ad ogni tag vX.Y.Z, o quando si pubblica una release dal sito GitHub, allega alla release
 #   gli eseguibili usati dall'aggiornamento automatico (photoHelper-linux-x64, photoHelper-windows-x64.exe)
+#   e il modello AI mini (photohelper-mini.gguf), scaricabile dall'assistente
 
 on:
   push:
@@ -39,6 +40,10 @@ jobs:
         with:
           name: photoHelper-linux-x64
           path: photoHelper-linux-x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photohelper-mini-gguf
+          path: models/photohelper-mini.gguf
 
   windows:
     runs-on: ubuntu-22.04
@@ -131,8 +136,8 @@ jobs:
           chmod +x photoHelper-linux-x64
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             # Release creata dal sito o dalle API: allega (o sostituisce) gli eseguibili.
-            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber photoHelper-linux-x64 photoHelper-windows-x64.exe
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber photoHelper-linux-x64 photoHelper-windows-x64.exe photohelper-mini.gguf
           else
             gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "photoHelper $GITHUB_REF_NAME" \
-              --generate-notes photoHelper-linux-x64 photoHelper-windows-x64.exe
+              --generate-notes photoHelper-linux-x64 photoHelper-windows-x64.exe photohelper-mini.gguf
           fi

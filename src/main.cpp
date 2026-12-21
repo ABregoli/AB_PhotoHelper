@@ -4,6 +4,7 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include "ai/AiDataset.h"
 #include "core/Updater.h"
 #include "ui/MainWindow.h"
 #include "ui/ImageCache.h"
@@ -11,10 +12,23 @@
 
 #include <FL/Fl.H>
 
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
 #include <string>
 #include <vector>
 
 int main(int argc, char** argv) {
+    // "photoHelper --genera-dataset file.jsonl [numero] [seme]": dataset per addestrare un modello
+    // locale (tools/ai), senza aprire l'interfaccia.
+    if (argc >= 3 && std::string(argv[1]) == "--genera-dataset") {
+        std::ofstream out(argv[2], std::ios::binary);
+        const int count = argc > 3 ? std::atoi(argv[3]) : 50000;
+        const unsigned seed = argc > 4 ? static_cast<unsigned>(std::atoi(argv[4])) : 1u;
+        const int written = out ? ph::writeAiDataset(count, seed, out) : 0;
+        std::fprintf(stderr, "%d scene scritte in %s\n", written, argv[2]);
+        return written > 0 ? 0 : 1;
+    }
     Fl::lock();  // abilita Fl::awake() per il controllo aggiornamenti in background
     ph::theme::install();
     ph::images::init();

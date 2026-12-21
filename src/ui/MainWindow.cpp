@@ -15,6 +15,7 @@
 #include "ResultsPanel.h"
 #include "SceneCanvas.h"
 #include "ShotPreviewWindow.h"
+#include "AssistantWindow.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Native_File_Chooser.H>
@@ -60,7 +61,8 @@ enum Action {
     ActPreview,
     ActAnalyze,
     ActRulers,
-    ActClearGuides
+    ActClearGuides,
+    ActAssistant
 };
 
 constexpr int kLocationBase = 1000;
@@ -114,7 +116,8 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
     menu_->add("A&ttrezzatura/&Catalogo fotocamere e obiettivi...", FL_COMMAND + 'k', menuCb, act(ActCatalog));
     menu_->add("&Scatto/&Anteprima dello scatto (RAW e JPEG)...", FL_COMMAND + 'r', menuCb, act(ActPreview));
-    menu_->add("&Scatto/Anali&zza una foto scattata...", FL_COMMAND + 'i', menuCb, act(ActAnalyze));
+    menu_->add("&Scatto/Anali&zza una foto scattata...", FL_COMMAND + 'i', menuCb, act(ActAnalyze), FL_MENU_DIVIDER);
+    menu_->add("&Scatto/Assistente AI &locale (llama.cpp)...", FL_COMMAND + 'j', menuCb, act(ActAssistant));
     menu_->add("&Elaborazione/&Automatica (GPU se conviene)", 0, menuCb, act(ActComputeAuto), FL_MENU_RADIO | FL_MENU_VALUE);
     menu_->add("&Elaborazione/Solo &CPU", 0, menuCb, act(ActComputeCpu), FL_MENU_RADIO);
     menu_->add("&Elaborazione/&GPU (OpenCL)", 0, menuCb, act(ActComputeGpu), FL_MENU_RADIO | FL_MENU_DIVIDER);
@@ -270,6 +273,7 @@ void MainWindow::recompute() {
     updateTitle();
     results_->show(r);
     if (preview_ && preview_->shown()) preview_->sceneChanged(r);
+    if (assistant_) assistant_->sceneChanged(r);
     if (r.valid) {
         char buf[200];
         std::snprintf(buf, sizeof buf, "%s   %s   ISO %d   %dK", SettingsEngine::formatAperture(r.aperture).c_str(),
@@ -355,6 +359,14 @@ void MainWindow::openPreview(int tab) {
         preview_->onSceneModified = [this] { sceneModifiedExternally(); };
     }
     preview_->open(lastRec_, tab);
+}
+
+void MainWindow::openAssistant() {
+    if (!assistant_) {
+        assistant_ = new AssistantWindow(scene_);
+        assistant_->applyPrefs(prefs_);
+    }
+    assistant_->open(lastRec_);
 }
 
 void MainWindow::markSaved() {
@@ -474,6 +486,7 @@ void MainWindow::savePreferences() {
     const auto m = ComputeBackend::instance().mode();
     p.set("elaborazione", m == ComputeBackend::Mode::Cpu ? 1 : m == ComputeBackend::Mode::Gpu ? 2 : 0);
     if (preview_) preview_->storePrefs(p);
+    if (assistant_) assistant_->storePrefs(p);
     if (!p.save(Preferences::defaultPath())) setStatus("Impossibile salvare le preferenze in " + Preferences::defaultPath());
 }
 
@@ -639,6 +652,7 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
         case ActRulers: self->canvas_->setShowRulers(!self->canvas_->showRulers()); break;
         case ActClearGuides: self->canvas_->clearGuides(); break;
         case ActAnalyze: self->openPreview(1); break;
+        case ActAssistant: self->openAssistant(); break;
         case ActComputeAuto: self->setComputeMode(0); break;
         case ActComputeCpu: self->setComputeMode(1); break;
         case ActComputeGpu: self->setComputeMode(2); break;

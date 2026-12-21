@@ -46,8 +46,10 @@ public:
     // Funzioni pure, testabili.
     static ReleaseInfo parseRelease(const std::string& json);
 
-private:
+    // Scarica un file (segue i reindirizzamenti di GitHub). Bloccante.
     static bool download(const std::string& url, const std::string& dest, std::string& error);
+
+private:
     std::string repo_;
 };
 

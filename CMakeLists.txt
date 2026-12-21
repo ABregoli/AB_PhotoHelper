@@ -37,6 +37,42 @@ configure_file(${CMAKE_CURRENT_BINARY_DIR}/generated/ShotKernelSource.h.tmp
                ${CMAKE_CURRENT_BINARY_DIR}/generated/ShotKernelSource.h COPYONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/ai/ShotKernel.cl)
 
+# --------------------------------------------------------------------- llama.cpp (modello AI locale)
+# Scaricato alla configurazione e collegato staticamente, solo il backend CPU: l'eseguibile resta
+# unico e portabile. Versione fissata per non dipendere dai cambi di API.
+option(PHOTOHELPER_LLAMA "Includi llama.cpp per l'assistente AI locale" ON)
+set(PHOTOHELPER_LLAMA_TAG "b13581" CACHE STRING "Versione (tag) di llama.cpp")
+if(PHOTOHELPER_LLAMA)
+  include(FetchContent)
+  set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+  set(LLAMA_BUILD_COMMON OFF CACHE BOOL "" FORCE)
+  set(LLAMA_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  set(LLAMA_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
+  set(LLAMA_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+  set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
+  set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+  set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
+  set(LLAMA_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
+  set(GGML_NATIVE OFF CACHE BOOL "" FORCE)   # eseguibile per qualunque PC x86-64, non solo per chi compila
+  set(GGML_OPENMP OFF CACHE BOOL "" FORCE)   # thread di ggml: niente dipendenza da libgomp
+  set(GGML_CCACHE OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(llama_cpp
+    GIT_REPOSITORY https://github.com/ggml-org/llama.cpp.git
+    GIT_TAG ${PHOTOHELPER_LLAMA_TAG}
+    GIT_SHALLOW TRUE)
+  FetchContent_MakeAvailable(llama_cpp)
+  if(MINGW)
+    # Gli header MinGW di Ubuntu non hanno le API di Windows 8+ usate da ggml (power throttling):
+    # con Windows 7 come base ggml salta quelle ottimizzazioni facoltative.
+    foreach(t ggml-base ggml-cpu ggml llama)
+      if(TARGET ${t})
+        target_compile_definitions(${t} PRIVATE _WIN32_WINNT=0x0601)
+      endif()
+    endforeach()
+  endif()
+endif()
+
 add_library(photohelper_core STATIC
   src/core/Equipment.cpp
   src/core/Locations.cpp
@@ -45,10 +81,17 @@ add_library(photohelper_core STATIC
   src/core/Scene.cpp
   src/core/ShotRender.cpp
   src/core/Updater.cpp
+  src/ai/AiDataset.cpp
+  src/ai/AiPrompt.cpp
   src/ai/ComputeBackend.cpp
+  src/ai/LocalLlm.cpp
   src/ai/SettingsEngine.cpp
 )
 target_include_directories(photohelper_core PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+if(PHOTOHELPER_LLAMA)
+  target_link_libraries(photohelper_core PUBLIC llama)
+  target_compile_definitions(photohelper_core PUBLIC PHOTOHELPER_HAS_LLAMA)
+endif()
 target_link_libraries(photohelper_core PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
 target_compile_definitions(photohelper_core PUBLIC
   PHOTOHELPER_VERSION="${PHOTOHELPER_VERSION}"
@@ -119,6 +162,7 @@ add_executable(photoHelper WIN32
   src/ui/ResultsPanel.cpp
   src/ui/SceneCanvas.cpp
   src/ui/ShotPreviewWindow.cpp
+  src/ui/AssistantWindow.cpp
   src/ui/Theme.cpp
 )
 if(WIN32)
@@ -150,8 +194,17 @@ if(PHOTOHELPER_BUILD_TESTS)
   enable_testing()
   add_executable(photohelper_tests tests/test_main.cpp)
   target_link_libraries(photohelper_tests PRIVATE photohelper_core)
+  target_compile_definitions(photohelper_tests PRIVATE PHOTOHELPER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   if(MINGW)
     target_link_options(photohelper_tests PRIVATE -static)
   endif()
   add_test(NAME engine COMMAND photohelper_tests)
+endif()
+
+# --------------------------------------------------------------------- dataset per il modello locale
+# Genera le scene di addestramento del modello llama.cpp dalle risposte del motore a regole.
+option(PHOTOHELPER_BUILD_TOOLS "Compila gli strumenti (generatore del dataset AI)" ON)
+if(PHOTOHELPER_BUILD_TOOLS)
+  add_executable(photohelper_dataset tools/make_dataset.cpp)
+  target_link_libraries(photohelper_dataset PRIVATE photohelper_core)
 endif()

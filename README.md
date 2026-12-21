@@ -44,6 +44,15 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   un pixel per thread della scheda video); sfocato, mosso e rumore restano sulla CPU, in parallelo.
   In *Automatica* l'anteprima usa la GPU se è una vera scheda video, in *GPU (OpenCL)* sempre; sotto
   l'immagine è indicato dove è stata calcolata e in quanto tempo.
+- **Assistente AI locale** (menu *Scatto*, Ctrl+J): un modello linguistico eseguito sul PC con
+  [llama.cpp](https://github.com/ggml-org/llama.cpp), incluso nell'eseguibile (nessuna DLL, nessun
+  servizio in rete). Il **modello mini** (`models/photohelper-mini.gguf`, circa 7 MB) è stato
+  addestrato da zero su 50.000 scene risolte dal motore a regole: legge la scena e risponde con
+  diaframma, tempo, ISO, bilanciamento e messa a fuoco, e l'app confronta la risposta con il motore.
+  Si può caricare qualunque modello GGUF: con un modello instruct (o uno messo a punto con
+  `tools/ai/finetune_lora.py`) funziona anche la *Domanda libera*, con la scena come contesto.
+  Dataset e script di addestramento in [`tools/ai`](tools/ai/README.md)
+  (`photoHelper --genera-dataset dataset.jsonl 50000`).
 - **Libreria modificabile**: nel catalogo si aggiungono, duplicano, modificano ed eliminano fotocamere e
   obiettivi con una scheda dei parametri (sensore, ISO, stabilizzazione, tempi, focale, apertura,
   prezzo...) e una foto personalizzata (PNG, JPEG, BMP, GIF). Le modifiche sono salvate in
@@ -113,12 +122,15 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
    combinazioni diaframma/tempo/ISO a 1/3 di stop disponibili per fotocamera e obiettivo e sceglie la
    migliore, con alternative, affidabilità e consigli (filtri ND, luci miste, focale per il ritratto...).
 
-È deterministico e spiegabile; l'interfaccia `SettingsEngine::compute(const Scene&)` permette di
-sostituirlo in futuro con un modello appreso.
+È deterministico e spiegabile: non è un modello linguistico. Accanto c'è l'**assistente AI locale**
+(llama.cpp), un vero modello neurale addestrato sulle risposte di questo motore: vedi
+[`tools/ai/README.md`](tools/ai/README.md).
 
 ## Compilazione
 
-Requisiti: CMake ≥ 3.16, compilatore C++17, FLTK 1.3.x (o 1.4.x).
+Requisiti: CMake ≥ 3.16, compilatore C++17, FLTK 1.3.x (o 1.4.x), git (alla configurazione CMake
+scarica llama.cpp alla versione fissata in `PHOTOHELPER_LLAMA_TAG`; `-DPHOTOHELPER_LLAMA=OFF` per
+compilare senza l'assistente AI locale).
 
 ### Linux
 
@@ -155,8 +167,8 @@ gli stessi comandi della sezione Linux. Con Visual Studio: `vcpkg install fltk` 
 2. `git tag v1.1.0 && git push origin v1.1.0`, oppure dal sito GitHub *Releases → Draft a new release*
    con tag `v1.1.0` e *Publish release*
 3. La GitHub Action compila Linux e Windows, esegue i test e pubblica la release con
-   `photoHelper-linux-x64` e `photoHelper-windows-x64.exe`: le copie già installate la proporranno
-   come aggiornamento.
+   `photoHelper-linux-x64`, `photoHelper-windows-x64.exe` e il modello `photohelper-mini.gguf`: le copie
+   già installate la proporranno come aggiornamento.
 
 > L'aggiornamento automatico legge `https://api.github.com/repos/ABregoli/AB_PhotoHelper/releases/latest`
 > senza credenziali, quindi funziona solo se il repository (o almeno le release) è **pubblico**.
@@ -167,8 +179,11 @@ gli stessi comandi della sezione Linux. Con Visual Studio: `vcpkg install fltk` 
 ```
 src/core/     Equipment (database e libreria), Scene (modello e salvataggio), Locations (ambienti),
               ShotRender (anteprima RAW/JPEG), PhotoAnalysis (EXIF e analisi foto), Updater
-src/ai/       SettingsEngine (motore AI)
+src/ai/       SettingsEngine (motore a regole), ComputeBackend e kernel OpenCL, LocalLlm (llama.cpp),
+              AiPrompt e AiDataset (testo della scena e dataset per il modello locale)
 src/ui/       MainWindow, DockPanel, PalettePanel, SceneCanvas, PropertiesPanel, ResultsPanel,
-              EquipmentCatalog, LibraryEditor, ImageCache, ShotPreviewWindow
+              EquipmentCatalog, LibraryEditor, ImageCache, ShotPreviewWindow, AssistantWindow
 tests/        test del motore senza dipendenze esterne
+tools/        generatore del dataset; tools/ai: addestramento del modello mini e fine-tuning LoRA
+models/       photohelper-mini.gguf (modello AI locale)
 ```
