@@ -4,7 +4,7 @@ Applicazione desktop in **C++17 / FLTK** che aiuta il fotografo a scegliere le i
 Si disegna il set visto dall'alto (luci, schermi, fondali, soggetti e punto di scatto) e il motore AI calcola
 diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigliate.
 
-![schema](docs/screenshot.png)
+![photoHelper](docs/screenshot.png)
 
 ## Funzionalità
 
@@ -24,7 +24,21 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
 - **Database attrezzatura**: 20 fotocamere economiche tra le più diffuse (Canon, Nikon, Sony, Fujifilm,
   Panasonic, OM System) e 38 obiettivi compatibili (kit, fissi luminosi, tele economici).
   I valori sono indicativi, in `src/core/Equipment.cpp`.
+- **Immagini dell'attrezzatura**: ogni elemento dell'elenco ha la sua icona; il pannello Caratteristiche
+  mostra la fotocamera con l'obiettivo montato, disegnata in proporzione ai dati reali (reflex o
+  mirrorless, lunghezza e diametro dell'obiettivo da focale e apertura).
+- **Catalogo illustrato** (menu *Attrezzatura*, Ctrl+K): schede di tutte le fotocamere e degli obiettivi
+  compatibili con dati e prezzo; un clic monta la scelta sul punto di scatto.
+- **Grafica curata**: pulsanti e campi arrotondati, intestazioni sfumate, oggetti sul piano con ombre,
+  sfumature e fasci di luce che si attenuano con la distanza, sfondo "da studio".
+- **Mappa della luce** (menu *Visualizza*, Ctrl+L): EV su tutto il piano, calcolato pixel per pixel.
+- **Elaborazione su GPU** (menu *Elaborazione*): Automatica, Solo CPU o GPU (OpenCL). OpenCL viene
+  caricato a runtime dai driver della scheda video: se manca, l'app usa la CPU senza errori.
+  CPU e GPU eseguono lo stesso codice (`src/ai/ComputeKernels.cl.h`).
 - **Salvataggio/apertura** delle scene (`.phs`).
+
+![Mappa della luce](docs/mappa-luce.png)
+![Catalogo](docs/catalogo.png)
 - **Aggiornamento dall'applicazione**: menu *Aiuto → Controlla aggiornamenti* (e controllo silenzioso
   all'avvio). Scarica l'eseguibile della nuova release da GitHub e lo sostituisce, poi riavvia.
 

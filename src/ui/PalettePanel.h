@@ -31,8 +31,8 @@ private:
     int pressed_ = -1;
     int hover_ = -1;
     int pressX_ = 0, pressY_ = 0;
-    static constexpr int kRowH = 34;
-    static constexpr int kHeaderH = 24;
+    static constexpr int kRowH = 48;
+    static constexpr int kHeaderH = 26;
     int rowY(int i) const;
 };
 

@@ -4,18 +4,21 @@
 #include <FL/Fl_Window.H>
 #include <FL/fl_draw.H>
 
+#include "Theme.h"
+
 namespace ph {
 
 DockPanel::DockPanel(Side side, const char* title, int size)
     : Fl_Group(0, 0, size, size), side_(side), title_(title), openSize_(size) {
     box(FL_FLAT_BOX);
-    color(fl_rgb_color(236, 238, 242));
+    color(theme::panelBg());
     pinBtn_ = new Fl_Toggle_Button(0, 0, 70, kHeaderH - 6, "Ancorato");
     pinBtn_->labelsize(11);
     pinBtn_->value(1);
     pinBtn_->tooltip("Ancorato: il pannello resta sempre aperto.\nAuto: si chiude da solo e si riapre al passaggio del mouse.");
     pinBtn_->callback(pinCb, this);
-    pinBtn_->selection_color(fl_rgb_color(120, 170, 230));
+    pinBtn_->selection_color(theme::accent());
+    pinBtn_->labelcolor(theme::text());
     hideBtn_ = new Fl_Button(0, 0, kHeaderH - 6, kHeaderH - 6, "\xC3\x97");  // ×
     hideBtn_->labelsize(14);
     hideBtn_->tooltip("Chiudi il pannello (riaprilo dal menu Visualizza)");
@@ -36,6 +39,7 @@ void DockPanel::setPinned(bool p) {
     pinned_ = p;
     pinBtn_->value(p ? 1 : 0);
     pinBtn_->label(p ? "Ancorato" : "Auto");
+    pinBtn_->labelcolor(p ? FL_WHITE : theme::text());
     expanded_ = p;
     if (!p) {
         // Appena sganciato resta aperto finché il mouse è sopra.
@@ -142,9 +146,11 @@ void DockPanel::draw() {
     const bool collapsed = !pinned_ && !expanded_;
     fl_push_clip(x(), y(), w(), h());
     if (collapsed) {
-        fl_color(fl_rgb_color(210, 216, 226));
-        fl_rectf(x(), y(), w(), h());
-        fl_color(fl_rgb_color(60, 70, 90));
+        if (side_ == Side::Bottom)
+            theme::verticalGradient(x(), y(), w(), h(), theme::headerTop(), theme::headerBottom());
+        else
+            theme::verticalGradient(x(), y(), w(), h(), theme::headerTop(), theme::headerBottom());
+        fl_color(FL_WHITE);
         fl_font(FL_HELVETICA_BOLD, 12);
         if (side_ == Side::Bottom) {
             fl_draw(("\xE2\x96\xB2  " + title_).c_str(), x() + 10, y() + h() / 2 + 4);
@@ -160,8 +166,9 @@ void DockPanel::draw() {
     // Pannello aperto: sfondo, intestazione e figli.
     fl_color(color());
     fl_rectf(x(), y(), w(), h());
-    fl_color(fl_rgb_color(52, 62, 82));
-    fl_rectf(x(), y(), w(), kHeaderH);
+    theme::verticalGradient(x(), y(), w(), kHeaderH, theme::headerTop(), theme::headerBottom());
+    fl_color(theme::accent());
+    fl_rectf(x(), y() + kHeaderH - 2, w(), 2);
     fl_color(FL_WHITE);
     fl_font(FL_HELVETICA_BOLD, 13);
     fl_draw(title_.c_str(), x() + 8, y() + kHeaderH / 2 + 5);

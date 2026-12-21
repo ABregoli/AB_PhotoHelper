@@ -1,6 +1,8 @@
 #include "PalettePanel.h"
 
+#include "Icons.h"
 #include "SceneCanvas.h"
+#include "Theme.h"
 
 #include <FL/Fl.H>
 #include <FL/fl_draw.H>
@@ -99,33 +101,39 @@ int PaletteList::handle(int event) {
 
 void PaletteList::draw() {
     fl_push_clip(x(), y(), w(), h());
-    fl_color(fl_rgb_color(236, 238, 242));
+    fl_color(theme::panelBg());
     fl_rectf(x(), y(), w(), h());
     for (int i = 0; i < static_cast<int>(rows_.size()); ++i) {
         const Row& r = rows_[i];
         const int top = rowY(i);
         if (r.header) {
-            fl_color(fl_rgb_color(90, 100, 120));
+            fl_color(theme::accent());
+            fl_rectf(x() + 8, top + kHeaderH - 17, 3, 12);
+            fl_color(fl_rgb_color(80, 90, 110));
             fl_font(FL_HELVETICA_BOLD, 11);
             std::string label = categoryLabel(r.category);
             for (auto& ch : label) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-            fl_draw(label.c_str(), x() + 8, top + kHeaderH - 7);
+            fl_draw(label.c_str(), x() + 16, top + kHeaderH - 7);
             continue;
         }
         const auto& info = kindInfo(r.kind);
         const bool hot = i == hover_ || i == pressed_;
-        fl_color(hot ? fl_rgb_color(214, 228, 248) : FL_WHITE);
-        fl_rectf(x() + 4, top + 2, w() - 8, kRowH - 4);
-        fl_color(fl_rgb_color(205, 210, 220));
-        fl_rect(x() + 4, top + 2, w() - 8, kRowH - 4);
-        fl_color(swatch(r.kind));
-        fl_rectf(x() + 10, top + 9, 16, 16);
-        fl_color(fl_rgb_color(30, 35, 45));
-        fl_font(FL_HELVETICA, 13);
-        fl_draw(info.label, x() + 34, top + 16);
-        fl_color(fl_rgb_color(120, 125, 135));
+        const int cx = x() + 6, cy = top + 3, cw = w() - 12, ch = kRowH - 6;
+        theme::roundedRect(cx, cy + 1, cw, ch, 8, fl_rgb_color(222, 226, 234));  // ombra
+        theme::verticalGradient(cx, cy, cw, ch, hot ? fl_rgb_color(232, 241, 255) : FL_WHITE,
+                                hot ? fl_rgb_color(212, 228, 252) : fl_rgb_color(246, 247, 250), 8);
+        theme::roundedFrame(cx, cy, cw, ch, 8, hot ? fl_rgb_color(120, 160, 230) : fl_rgb_color(210, 215, 224));
+        // Bollino colorato della categoria dietro l'icona.
+        theme::roundedRect(cx + 5, cy + 4, ch - 8, ch - 8, 8, fl_color_average(swatch(r.kind), FL_WHITE, 0.18f));
+        drawKindIcon(r.kind, cx + 7, cy + 6, ch - 12, ch - 12);
+        fl_color(theme::text());
+        fl_font(FL_HELVETICA_BOLD, 13);
+        fl_draw(info.label, cx + ch + 4, cy + 17);
+        fl_color(theme::mutedText());
         fl_font(FL_HELVETICA, 10);
-        fl_draw(info.description, x() + 34, top + 28);
+        fl_push_clip(cx + ch + 4, cy + 20, cw - ch - 10, 16);
+        fl_draw(info.description, cx + ch + 4, cy + 32);
+        fl_pop_clip();
     }
     fl_pop_clip();
 }

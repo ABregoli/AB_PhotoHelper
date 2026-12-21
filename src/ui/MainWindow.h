@@ -15,6 +15,7 @@ class SceneCanvas;
 class PalettePanel;
 class PropertiesPanel;
 class ResultsPanel;
+class EquipmentCatalog;
 
 class MainWindow : public Fl_Double_Window {
 public:
@@ -51,6 +52,9 @@ private:
     Fl_Box* status_;
     std::string statusText_;
     bool updateBusy_ = false;
+    EquipmentCatalog* catalog_ = nullptr;
+    void openCatalog();
+    void setComputeMode(int mode);
 };
 
 }  // namespace ph

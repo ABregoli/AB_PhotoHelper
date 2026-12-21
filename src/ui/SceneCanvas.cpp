@@ -1,6 +1,8 @@
 #include "SceneCanvas.h"
 
+#include "ai/ComputeBackend.h"
 #include "ai/SettingsEngine.h"
+#include "Theme.h"
 #include "core/Equipment.h"
 
 #include <FL/Fl.H>
@@ -10,22 +12,12 @@
 #include <cmath>
 #include <cstring>
 #include <sstream>
+#include <vector>
 
 namespace ph {
 
 namespace {
 constexpr double kPi = 3.14159265358979323846;
-
-Fl_Color colorForCategory(ElementCategory c) {
-    switch (c) {
-        case ElementCategory::Light: return fl_rgb_color(245, 196, 60);
-        case ElementCategory::Screen: return fl_rgb_color(150, 160, 175);
-        case ElementCategory::Backdrop: return fl_rgb_color(120, 150, 200);
-        case ElementCategory::Subject: return fl_rgb_color(110, 190, 130);
-        case ElementCategory::Camera: return fl_rgb_color(70, 80, 100);
-    }
-    return FL_GRAY;
-}
 
 // Colore approssimato di una temperatura colore, per disegnare il fascio di luce.
 Fl_Color colorForKelvin(int k) {
@@ -225,13 +217,21 @@ int SceneCanvas::handle(int event) {
     }
 }
 
+// Sfondo "studio": sfumatura verticale con una zona più luminosa al centro e bordi più scuri.
+void SceneCanvas::drawBackground() {
+    const Fl_Color top = fl_rgb_color(232, 236, 243), mid = fl_rgb_color(252, 252, 253), bottom = fl_rgb_color(226, 230, 238);
+    const int half = h() / 2;
+    theme::verticalGradient(x(), y(), w(), half, top, mid);
+    theme::verticalGradient(x(), y() + half, w(), h() - half, mid, bottom);
+}
+
 void SceneCanvas::drawGrid() {
     const double step = scale_ < 30 ? 1.0 : 0.5;
     const double x0 = std::floor(toSceneX(x()) / step) * step;
     const double y0 = std::floor(toSceneY(y()) / step) * step;
     for (double gx = x0; toPxX(gx) <= x() + w(); gx += step) {
         const bool major = std::fabs(std::fmod(std::fabs(gx), 1.0)) < 1e-6;
-        fl_color(major ? fl_rgb_color(215, 218, 224) : fl_rgb_color(236, 238, 241));
+        fl_color(major ? fl_rgb_color(208, 214, 224) : fl_rgb_color(230, 233, 239));
         fl_yxline(toPxX(gx), y(), y() + h());
         if (major) {
             fl_color(fl_rgb_color(160, 165, 175));
@@ -243,7 +243,7 @@ void SceneCanvas::drawGrid() {
     }
     for (double gy = y0; toPxY(gy) <= y() + h(); gy += step) {
         const bool major = std::fabs(std::fmod(std::fabs(gy), 1.0)) < 1e-6;
-        fl_color(major ? fl_rgb_color(215, 218, 224) : fl_rgb_color(236, 238, 241));
+        fl_color(major ? fl_rgb_color(208, 214, 224) : fl_rgb_color(230, 233, 239));
         fl_xyline(x(), toPxY(gy), x() + w());
     }
 }
@@ -273,54 +273,128 @@ void SceneCanvas::drawCone(const SceneElement& e) {
     fl_line_style(0);
 }
 
+namespace {
+// Trasformazione locale -> schermo per un elemento ruotato (coordinate locali in metri).
+struct Local {
+    int cx, cy;
+    double ca, sa, scale;
+    void pt(double fx, double fy, int& px, int& py) const {
+        px = cx + static_cast<int>(std::lround((fx * ca - fy * sa) * scale));
+        py = cy + static_cast<int>(std::lround((fx * sa + fy * ca) * scale));
+    }
+    void vertex(double fx, double fy) const {
+        int px, py;
+        pt(fx, fy, px, py);
+        fl_vertex(px, py);
+    }
+    // Rettangolo ruotato pieno, con offset in pixel (per le ombre).
+    void rect(double x0, double y0, double x1, double y1, Fl_Color c, int off = 0) const {
+        fl_color(c);
+        fl_push_matrix();
+        fl_translate(off, off);
+        fl_begin_polygon();
+        vertex(x0, y0);
+        vertex(x1, y0);
+        vertex(x1, y1);
+        vertex(x0, y1);
+        fl_end_polygon();
+        fl_pop_matrix();
+    }
+    void outline(double x0, double y0, double x1, double y1, Fl_Color c) const {
+        fl_color(c);
+        fl_begin_loop();
+        vertex(x0, y0);
+        vertex(x1, y0);
+        vertex(x1, y1);
+        vertex(x0, y1);
+        fl_end_loop();
+    }
+    // Ellisse ruotata (semiassi a lungo x, b lungo y).
+    void ellipse(double ox, double oy, double a, double b, Fl_Color c, int off = 0) const {
+        fl_color(c);
+        fl_push_matrix();
+        fl_translate(off, off);
+        fl_begin_polygon();
+        for (int i = 0; i < 28; ++i) {
+            const double t = i * 2 * kPi / 28;
+            vertex(ox + a * std::cos(t), oy + b * std::sin(t));
+        }
+        fl_end_polygon();
+        fl_pop_matrix();
+    }
+};
+
+Fl_Color shade(Fl_Color c, double amount) {  // amount > 0 schiarisce, < 0 scurisce
+    return amount >= 0 ? fl_color_average(FL_WHITE, c, static_cast<float>(amount))
+                       : fl_color_average(FL_BLACK, c, static_cast<float>(-amount));
+}
+const Fl_Color kShadow = fl_rgb_color(196, 201, 212);
+}  // namespace
+
+// Fascio di luce con caduta graduale: settori concentrici dal più esterno (tenue) al più interno.
 void SceneCanvas::drawBeam(const SceneElement& e) {
     const double a = e.angleDeg * kPi / 180.0;
     const int cx = toPxX(e.x), cy = toPxY(e.y);
-    const double spread = e.kind == ElementKind::Flash ? 0.6 : (e.kind == ElementKind::LedPanel ? 0.5 : 0.9);
-    const double reach = (1.0 + 2.5 * e.powerPct / 100.0) * scale_;
-    fl_color(fl_color_average(colorForKelvin(e.colorTempK), color(), 0.55f));
-    fl_begin_complex_polygon();
-    fl_vertex(cx, cy);
-    for (int i = 0; i <= 12; ++i) {
-        const double t = a - spread + 2 * spread * i / 12.0;
-        fl_vertex(cx + std::cos(t) * reach, cy + std::sin(t) * reach);
+    double spread = 0.9;
+    switch (e.kind) {
+        case ElementKind::Flash: spread = 0.55; break;
+        case ElementKind::LedPanel: spread = 0.5; break;
+        case ElementKind::Monitor: spread = 0.7; break;
+        case ElementKind::Window: spread = 1.1; break;
+        default: break;
     }
-    fl_end_complex_polygon();
+    const double reach = (1.2 + 2.6 * e.powerPct / 100.0) * scale_;
+    const Fl_Color beam = colorForKelvin(e.colorTempK);
+    const Fl_Color bg = fl_rgb_color(248, 249, 251);
+    constexpr int kSteps = 7;
+    for (int s = kSteps; s >= 1; --s) {
+        const double r = reach * s / kSteps;
+        const float strength = 0.15f + 0.6f * (1.0f - float(s) / kSteps);
+        fl_color(fl_color_average(beam, bg, strength));
+        fl_begin_complex_polygon();
+        fl_vertex(cx, cy);
+        for (int i = 0; i <= 16; ++i) {
+            const double t = a - spread + 2 * spread * i / 16.0;
+            fl_vertex(cx + std::cos(t) * r, cy + std::sin(t) * r);
+        }
+        fl_end_complex_polygon();
+    }
 }
 
 void SceneCanvas::drawShootPoint(const SceneElement& e, bool sel) {
+    const auto& db = EquipmentDatabase::instance();
+    const Lens& lens = db.lenses()[e.lensIndex];
     const double a = e.angleDeg * kPi / 180.0;
-    const int cx = toPxX(e.x), cy = toPxY(e.y);
-    // Corpo macchina ruotato.
-    auto pt = [&](double fx, double fy, int& px, int& py) {
-        px = cx + static_cast<int>((fx * std::cos(a) - fy * std::sin(a)) * scale_);
-        py = cy + static_cast<int>((fx * std::sin(a) + fy * std::cos(a)) * scale_);
-    };
-    int p[8][2];
-    pt(-0.12, -0.15, p[0][0], p[0][1]);
-    pt(0.08, -0.15, p[1][0], p[1][1]);
-    pt(0.08, 0.15, p[2][0], p[2][1]);
-    pt(-0.12, 0.15, p[3][0], p[3][1]);
-    pt(0.08, -0.07, p[4][0], p[4][1]);
-    pt(0.22, -0.07, p[5][0], p[5][1]);
-    pt(0.22, 0.07, p[6][0], p[6][1]);
-    pt(0.08, 0.07, p[7][0], p[7][1]);
-    fl_color(sel ? fl_rgb_color(40, 110, 220) : colorForCategory(ElementCategory::Camera));
-    fl_begin_polygon();
-    for (int i = 0; i < 4; ++i) fl_vertex(p[i][0], p[i][1]);
-    fl_end_polygon();
-    fl_color(fl_rgb_color(30, 30, 35));
-    fl_begin_polygon();
-    for (int i = 4; i < 8; ++i) fl_vertex(p[i][0], p[i][1]);
-    fl_end_polygon();
+    const Local L{toPxX(e.x), toPxY(e.y), std::cos(a), std::sin(a), scale_};
+    // Treppiede.
     if (e.tripod) {
-        fl_color(fl_rgb_color(120, 120, 120));
         for (int k = 0; k < 3; ++k) {
-            const double ta = a + kPi + (k - 1) * 2.1;
-            fl_line(cx, cy, cx + static_cast<int>(std::cos(ta) * 0.35 * scale_),
-                    cy + static_cast<int>(std::sin(ta) * 0.35 * scale_));
+            const double ta = kPi + (k - 1) * 2.1;
+            int px, py;
+            L.pt(std::cos(ta) * 0.38, std::sin(ta) * 0.38, px, py);
+            fl_color(fl_rgb_color(110, 115, 125));
+            fl_line_style(FL_SOLID | FL_CAP_ROUND, 3);
+            fl_line(L.cx, L.cy, px, py);
+            fl_line_style(0);
         }
     }
+    // Obiettivo: lunghezza e diametro dai dati reali.
+    const double len = 0.06 + 0.05 * std::log2(std::max(10.0, e.focalMm) / 10.0) + (lens.focalMax > 150 ? 0.06 : 0);
+    const double rad = std::clamp(0.035 + 0.06 / lens.apertureWide, 0.04, 0.08);
+    L.rect(-0.12, -0.16, 0.08, 0.16, kShadow, 3);
+    L.rect(0.08, -rad, 0.08 + len, rad, kShadow, 3);
+    const Fl_Color body = sel ? theme::accent() : fl_rgb_color(48, 52, 62);
+    L.rect(-0.12, -0.16, 0.08, 0.16, body);
+    L.rect(-0.12, -0.16, -0.04, 0.16, shade(body, -0.25));  // impugnatura
+    L.rect(-0.02, -0.07, 0.06, 0.07, shade(body, 0.18));    // mirino
+    L.rect(0.08, -rad, 0.08 + len, rad, fl_rgb_color(28, 29, 33));
+    L.rect(0.08 + len * 0.35, -rad, 0.08 + len * 0.55, rad, fl_rgb_color(70, 72, 80));  // ghiera
+    L.rect(0.08 + len - 0.012, -rad * 0.8, 0.08 + len, rad * 0.8, fl_rgb_color(90, 130, 190));  // lente
+    L.outline(-0.12, -0.16, 0.08, 0.16, shade(body, -0.4));
+    int bx, by;
+    L.pt(-0.07, -0.12, bx, by);  // pulsante di scatto
+    fl_color(fl_rgb_color(200, 50, 50));
+    fl_pie(bx - 3, by - 3, 6, 6, 0, 360);
 }
 
 void SceneCanvas::drawElement(const SceneElement& e, bool sel) {
@@ -329,74 +403,231 @@ void SceneCanvas::drawElement(const SceneElement& e, bool sel) {
         drawShootPoint(e, sel);
     } else {
         const double a = e.angleDeg * kPi / 180.0;
-        const int cx = toPxX(e.x), cy = toPxY(e.y);
-        auto pt = [&](double fx, double fy, int& px, int& py) {
-            px = cx + static_cast<int>((fx * std::cos(a) - fy * std::sin(a)) * scale_);
-            py = cy + static_cast<int>((fx * std::sin(a) + fy * std::cos(a)) * scale_);
-        };
+        const Local L{toPxX(e.x), toPxY(e.y), std::cos(a), std::sin(a), scale_};
         const double hw = info.widthM / 2, hd = std::max(0.05, info.depthM / 2);
-        Fl_Color c = colorForCategory(info.category);
-        if (e.kind == ElementKind::GreenScreen) c = fl_rgb_color(60, 190, 80);
-        if (e.kind == ElementKind::BlackFlag) c = fl_rgb_color(40, 40, 40);
-        if (e.kind == ElementKind::Reflector) c = fl_rgb_color(225, 225, 230);
-        if (e.kind == ElementKind::Diffuser) c = fl_rgb_color(245, 245, 250);
-        if (e.kind == ElementKind::Monitor) c = fl_rgb_color(70, 120, 190);
-        fl_color(c);
-        if (info.category == ElementCategory::Subject && e.kind != ElementKind::Product) {
-            const int r = std::max(6, static_cast<int>(hd * scale_));
-            if (e.kind == ElementKind::Group) {
-                for (int k = -2; k <= 2; ++k) {
+        const Fl_Color glow = colorForKelvin(e.colorTempK);
+        const Fl_Color housing = sel ? theme::accent() : fl_rgb_color(52, 56, 66);
+        switch (e.kind) {
+            case ElementKind::LedPanel: {
+                L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                L.rect(-hd, -hw, hd, hw, housing);
+                L.rect(hd * 0.2, -hw * 0.9, hd, hw * 0.9, glow);
+                for (int i = -3; i <= 3; ++i) {
                     int px, py;
-                    pt(0, k * 0.4, px, py);
-                    fl_pie(px - r / 2, py - r / 2, r, r, 0, 360);
+                    L.pt(hd * 0.6, hw * 0.25 * i, px, py);
+                    fl_color(FL_WHITE);
+                    fl_pie(px - 2, py - 2, 4, 4, 0, 360);
                 }
-            } else {
-                int px, py;
-                fl_pie(cx - r, cy - r, 2 * r, 2 * r, 0, 360);
-                fl_color(fl_rgb_color(70, 140, 90));
-                pt(hd * 0.9, 0, px, py);  // naso: direzione dello sguardo
-                fl_pie(px - 3, py - 3, 6, 6, 0, 360);
+                break;
             }
-        } else if (e.kind == ElementKind::Flash || e.kind == ElementKind::RingLight) {
-            const int r = std::max(7, static_cast<int>(hw * scale_));
-            fl_pie(cx - r, cy - r, 2 * r, 2 * r, 0, 360);
-            fl_color(FL_DARK3);
-            fl_arc(cx - r, cy - r, 2 * r, 2 * r, 0, 360);
-        } else {
-            int p[4][2];
-            pt(-hd, -hw, p[0][0], p[0][1]);
-            pt(hd, -hw, p[1][0], p[1][1]);
-            pt(hd, hw, p[2][0], p[2][1]);
-            pt(-hd, hw, p[3][0], p[3][1]);
-            fl_begin_polygon();
-            for (auto& v : p) fl_vertex(v[0], v[1]);
-            fl_end_polygon();
-            fl_color(FL_DARK3);
-            fl_begin_loop();
-            for (auto& v : p) fl_vertex(v[0], v[1]);
-            fl_end_loop();
+            case ElementKind::Softbox:
+            case ElementKind::Umbrella: {
+                fl_color(kShadow);
+                fl_push_matrix();
+                fl_translate(3, 3);
+                fl_begin_polygon();
+                L.vertex(-hd, -hw * 0.3);
+                L.vertex(hd, -hw);
+                L.vertex(hd, hw);
+                L.vertex(-hd, hw * 0.3);
+                fl_end_polygon();
+                fl_pop_matrix();
+                fl_color(housing);
+                fl_begin_polygon();
+                L.vertex(-hd, -hw * 0.3);
+                L.vertex(hd, -hw);
+                L.vertex(hd, hw);
+                L.vertex(-hd, hw * 0.3);
+                fl_end_polygon();
+                // Tela diffusore frontale luminosa.
+                L.rect(hd * 0.75, -hw * 0.95, hd * 1.05, hw * 0.95, e.kind == ElementKind::Umbrella ? FL_WHITE : glow);
+                if (e.kind == ElementKind::Umbrella) {
+                    fl_color(fl_rgb_color(150, 155, 165));
+                    for (int i = -2; i <= 2; ++i) {
+                        int x1, y1, x2, y2;
+                        L.pt(-hd, 0, x1, y1);
+                        L.pt(hd, hw * 0.45 * i, x2, y2);
+                        fl_line(x1, y1, x2, y2);
+                    }
+                }
+                break;
+            }
+            case ElementKind::Flash: {
+                L.rect(-0.08, -0.06, 0.08, 0.06, kShadow, 3);
+                L.rect(-0.08, -0.05, 0.03, 0.05, housing);
+                L.rect(0.03, -0.08, 0.1, 0.08, shade(housing, 0.15));
+                L.rect(0.085, -0.07, 0.1, 0.07, fl_rgb_color(255, 250, 225));
+                break;
+            }
+            case ElementKind::RingLight: {
+                const int r = std::max(8, static_cast<int>(hw * scale_));
+                fl_color(kShadow);
+                fl_pie(L.cx - r + 3, L.cy - r + 3, 2 * r, 2 * r, 0, 360);
+                fl_color(housing);
+                fl_pie(L.cx - r, L.cy - r, 2 * r, 2 * r, 0, 360);
+                fl_color(glow);
+                fl_pie(L.cx - r * 4 / 5, L.cy - r * 4 / 5, r * 8 / 5, r * 8 / 5, 0, 360);
+                fl_color(fl_rgb_color(248, 249, 251));
+                fl_pie(L.cx - r / 2, L.cy - r / 2, r, r, 0, 360);
+                break;
+            }
+            case ElementKind::Window: {
+                L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                L.rect(-hd, -hw, hd, hw, fl_rgb_color(150, 112, 74));
+                L.rect(-hd * 0.5, -hw * 0.92, hd, hw * 0.92, fl_rgb_color(185, 218, 250));
+                L.rect(-hd * 0.5, -0.02, hd, 0.02, fl_rgb_color(150, 112, 74));
+                break;
+            }
+            case ElementKind::Monitor: {
+                L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                L.rect(-hd, -hw, hd, hw, fl_rgb_color(30, 32, 38));
+                L.rect(0, -hw * 0.94, hd, hw * 0.94, fl_rgb_color(80, 140, 220));
+                L.rect(-hd * 2.2, -0.08, -hd, 0.08, fl_rgb_color(90, 95, 105));  // piede
+                break;
+            }
+            case ElementKind::Diffuser:
+            case ElementKind::Reflector:
+            case ElementKind::BlackFlag: {
+                Fl_Color face = e.kind == ElementKind::Diffuser   ? fl_rgb_color(250, 250, 253)
+                                : e.kind == ElementKind::Reflector ? fl_rgb_color(214, 218, 226)
+                                                                   : fl_rgb_color(28, 28, 30);
+                if (sel) face = fl_color_average(theme::accent(), face, 0.4f);
+                L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                L.rect(-hd, -hw, hd, hw, face);
+                if (e.kind == ElementKind::Reflector) L.rect(0, -hw, hd, hw, fl_rgb_color(240, 242, 246));  // lato argento
+                L.outline(-hd, -hw, hd, hw, fl_rgb_color(120, 126, 138));
+                break;
+            }
+            case ElementKind::Backdrop:
+            case ElementKind::GreenScreen: {
+                const Fl_Color c = e.kind == ElementKind::GreenScreen ? fl_rgb_color(60, 185, 85) : fl_rgb_color(118, 146, 196);
+                L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                // Curva del fondale (sweep) verso il set.
+                for (int i = 0; i < 6; ++i) {
+                    const double f = i / 6.0;
+                    L.rect(-hd - f * 0.5, -hw, -hd - (f - 1.0 / 6) * 0.5, hw, fl_color_average(c, FL_WHITE, 0.9f - 0.5f * f));
+                }
+                L.rect(-hd, -hw, hd, hw, sel ? theme::accent() : shade(c, -0.15));
+                for (double s : {-hw - 0.05, hw + 0.05}) {  // stativi
+                    int px, py;
+                    L.pt(0, s, px, py);
+                    fl_color(fl_rgb_color(80, 84, 92));
+                    fl_pie(px - 4, py - 4, 8, 8, 0, 360);
+                }
+                break;
+            }
+            case ElementKind::Person:
+            case ElementKind::Group: {
+                const Fl_Color skin = fl_rgb_color(236, 196, 160), shirt = sel ? theme::accent() : fl_rgb_color(92, 170, 120);
+                const int count = e.kind == ElementKind::Group ? 4 : 1;
+                for (int k = 0; k < count; ++k) {
+                    const double oy = count == 1 ? 0 : (k - 1.5) * 0.5;
+                    const double ox = count == 1 ? 0 : (k % 2) * 0.12;
+                    L.ellipse(ox, oy, 0.12, 0.24, kShadow, 3);
+                    L.ellipse(ox, oy, 0.12, 0.24, shirt);       // spalle
+                    L.ellipse(ox + 0.01, oy, 0.1, 0.09, skin);  // testa
+                    L.ellipse(ox - 0.02, oy, 0.07, 0.085, fl_rgb_color(90, 62, 40));  // capelli (nuca)
+                    int px, py;
+                    L.pt(ox + 0.11, oy, px, py);  // naso: direzione dello sguardo
+                    fl_color(skin);
+                    fl_pie(px - 3, py - 3, 6, 6, 0, 360);
+                }
+                break;
+            }
+            case ElementKind::Product: {
+                L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                L.rect(-hd, -hw, hd, hw, sel ? theme::accent() : fl_rgb_color(92, 170, 120));
+                L.rect(-hd, -hw, hd, -hw * 0.4, fl_rgb_color(150, 215, 165));
+                L.outline(-hd, -hw, hd, hw, fl_rgb_color(60, 120, 80));
+                break;
+            }
+            default: break;
         }
     }
-    // Etichetta e selezione.
+    // Selezione ed etichetta a "pillola".
     const int cx = toPxX(e.x), cy = toPxY(e.y);
+    const int radius = std::max(16, static_cast<int>(std::max(info.widthM, info.depthM) / 2 * scale_) + 8);
     if (sel) {
-        const int r = std::max(14, static_cast<int>(std::max(info.widthM, info.depthM) / 2 * scale_) + 6);
-        fl_color(fl_rgb_color(40, 110, 220));
+        fl_color(theme::accent());
         fl_line_style(FL_DASH, 2);
-        fl_arc(cx - r, cy - r, 2 * r, 2 * r, 0, 360);
+        fl_arc(cx - radius, cy - radius, 2 * radius, 2 * radius, 0, 360);
         fl_line_style(0);
     }
-    fl_color(fl_rgb_color(40, 45, 55));
-    fl_font(FL_HELVETICA, 11);
-    const int tw = static_cast<int>(fl_width(e.name.c_str()));
-    fl_draw(e.name.c_str(), cx - tw / 2, cy + std::max(16, static_cast<int>(info.widthM / 2 * scale_) + 14));
+    fl_font(FL_HELVETICA_BOLD, 11);
+    const int tw = static_cast<int>(fl_width(e.name.c_str())) + 14;
+    const int ty = cy + radius + 4;
+    theme::roundedRect(cx - tw / 2, ty + 1, tw, 18, 9, kShadow);
+    theme::roundedRect(cx - tw / 2, ty, tw, 18, 9, sel ? theme::accent() : FL_WHITE);
+    theme::roundedFrame(cx - tw / 2, ty, tw, 18, 9, sel ? theme::accent() : fl_rgb_color(205, 210, 220));
+    fl_color(sel ? FL_WHITE : theme::text());
+    fl_draw(e.name.c_str(), cx - tw / 2, ty, tw, 18, FL_ALIGN_CENTER);
+}
+
+// Mappa della luce sul piano (calcolata da ComputeBackend su GPU o CPU), sovrapposta allo sfondo.
+void SceneCanvas::drawLightMap() {
+    std::vector<double> lights;
+    for (const auto& e : scene_.elements()) {
+        const auto& info = e.info();
+        if (!info.emitsLight) continue;
+        const double p = std::clamp(e.powerPct, 1.0, 100.0) / 100.0;
+        // Flash: illuminamento equivalente a 1/125 s.
+        const double lux1m = info.isFlash ? e.guideNumber * e.guideNumber * p * 2.5 * 125.0 : e.outputLux1m * p;
+        lights.insert(lights.end(), {e.x, e.y, e.angleDeg * kPi / 180.0, lux1m, 0.0});
+    }
+    const int step = 2;  // risoluzione: 1 campione ogni 2 pixel
+    const int mw = (w() + step - 1) / step, mh = (h() + step - 1) / step;
+    std::vector<float> ev;
+    ComputeBackend::instance().lightMap(lights, ambientLux(scene_.ambient), toSceneX(x()), toSceneY(y()),
+                                        step / scale_, mw, mh, ev);
+    lastMapBackend_ = ComputeBackend::instance().lastBackendUsed();
+    // Scala colori da EV 2 (blu scuro) a EV 14 (bianco caldo), fusa con lo sfondo.
+    static const unsigned char ramp[][3] = {{30, 40, 110}, {40, 110, 190}, {40, 180, 170}, {150, 210, 80},
+                                            {250, 210, 60}, {255, 140, 50}, {255, 245, 225}};
+    std::vector<unsigned char> rgb(static_cast<size_t>(w()) * h() * 3);
+    for (int py = 0; py < h(); ++py) {
+        for (int px = 0; px < w(); ++px) {
+            const float v = ev[static_cast<size_t>(py / step) * mw + px / step];
+            const float t = std::clamp((v - 2.0f) / 12.0f, 0.0f, 1.0f) * 6.0f;
+            const int i0 = std::min(5, static_cast<int>(t));
+            const float f = t - i0;
+            unsigned char* o = &rgb[(static_cast<size_t>(py) * w() + px) * 3];
+            for (int c = 0; c < 3; ++c) {
+                const float col = ramp[i0][c] * (1 - f) + ramp[i0 + 1][c] * f;
+                o[c] = static_cast<unsigned char>(col * 0.55f + 248 * 0.45f);
+            }
+        }
+    }
+    fl_draw_image(rgb.data(), x(), y(), w(), h(), 3);
+    // Legenda.
+    const int lx = x() + w() - 190, ly = y() + 12;
+    theme::softShadow(lx, ly, 176, 58, 8);
+    theme::roundedRect(lx, ly, 176, 58, 8, FL_WHITE);
+    for (int i = 0; i < 156; ++i) {
+        const float t = i / 155.0f * 6.0f;
+        const int i0 = std::min(5, static_cast<int>(t));
+        const float f = t - i0;
+        fl_color(static_cast<uchar>(ramp[i0][0] * (1 - f) + ramp[i0 + 1][0] * f),
+                 static_cast<uchar>(ramp[i0][1] * (1 - f) + ramp[i0 + 1][1] * f),
+                 static_cast<uchar>(ramp[i0][2] * (1 - f) + ramp[i0 + 1][2] * f));
+        fl_yxline(lx + 10 + i, ly + 8, ly + 20);
+    }
+    fl_color(theme::text());
+    fl_font(FL_HELVETICA, 10);
+    fl_draw("EV 2", lx + 10, ly + 34);
+    fl_draw("EV 14", lx + 136, ly + 34);
+    fl_font(FL_HELVETICA, 9);
+    fl_color(theme::mutedText());
+    const std::string where = "Calcolato su " + lastMapBackend_;
+    fl_draw(where.c_str(), lx + 10, ly + 40, 156, 12, FL_ALIGN_CENTER | FL_ALIGN_CLIP);
 }
 
 void SceneCanvas::draw() {
     if (!viewInitialized_) resetView();
     fl_push_clip(x(), y(), w(), h());
-    fl_color(color());
-    fl_rectf(x(), y(), w(), h());
+    if (showLightMap_)
+        drawLightMap();
+    else
+        drawBackground();
     drawGrid();
 
     // Prima fondali, poi luci/schermi, poi soggetti e fotocamera in primo piano.
@@ -430,11 +661,11 @@ void SceneCanvas::draw() {
         fl_font(FL_HELVETICA_BOLD, 13);
         int tw = 0, th = 0;
         fl_measure(overlay_.c_str(), tw, th);
-        const int bx = x() + 10, by = y() + 10;
-        fl_color(fl_rgb_color(30, 40, 60));
-        fl_rectf(bx, by, tw + 20, th + 12);
+        const int bx = x() + 12, by = y() + 12;
+        theme::softShadow(bx, by, tw + 24, th + 14, 9);
+        theme::verticalGradient(bx, by, tw + 24, th + 14, theme::headerTop(), theme::headerBottom(), 9);
         fl_color(FL_WHITE);
-        fl_draw(overlay_.c_str(), bx + 10, by + 6, tw, th, FL_ALIGN_LEFT | FL_ALIGN_TOP);
+        fl_draw(overlay_.c_str(), bx + 12, by + 7, tw, th, FL_ALIGN_LEFT | FL_ALIGN_TOP);
     }
     fl_pop_clip();
 }

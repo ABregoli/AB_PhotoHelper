@@ -2,12 +2,13 @@
 
 #include "core/Updater.h"
 #include "ui/MainWindow.h"
+#include "ui/Theme.h"
 
 #include <FL/Fl.H>
 
 int main(int argc, char** argv) {
     Fl::lock();  // abilita Fl::awake() per il controllo aggiornamenti in background
-    Fl::scheme("gtk+");
+    ph::theme::install();
     Fl::visible_focus(0);
     ph::Updater::cleanupPreviousUpdate();
 

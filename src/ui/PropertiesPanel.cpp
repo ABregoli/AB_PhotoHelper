@@ -1,6 +1,7 @@
 #include "PropertiesPanel.h"
 
 #include "ai/SettingsEngine.h"
+#include "Theme.h"
 #include "core/Equipment.h"
 
 #include <FL/Fl.H>
@@ -86,8 +87,11 @@ int PropertiesPanel::addSection(const char* title, int yy, int w) {
     b->labelsize(13);
     b->labelcolor(fl_rgb_color(40, 60, 100));
     b->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
-    b->box(FL_BORDER_FRAME);
-    b->color(fl_rgb_color(200, 206, 218));
+    b->box(FL_NO_BOX);
+    // Linea d'accento sotto il titolo della sezione.
+    auto* line = new Fl_Box(scroll_->x() + kPad, yy + 22, w, 2);
+    line->box(FL_FLAT_BOX);
+    line->color(fl_color_average(theme::accent(), FL_WHITE, 0.5f));
     return yy + 28;
 }
 
@@ -98,6 +102,7 @@ void PropertiesPanel::rebuild() {
     angle_ = focal_ = nullptr;
     lens_ = nullptr;
     specs_ = list_ = nullptr;
+    preview_ = nullptr;
     scroll_->begin();
     const int fw = scroll_->w() - 2 * kPad - Fl::scrollbar_size();
     // Ancora invisibile sul bordo sinistro: Fl_Scroll allinea il contenuto al figlio più a sinistra.
@@ -157,6 +162,19 @@ void PropertiesPanel::buildElement(SceneElement& e, int& yy, int fw) {
     const auto& info = e.info();
     const auto& db = EquipmentDatabase::instance();
     yy = addSection(info.label, yy, fw);
+
+    // Immagine dell'attrezzatura.
+    preview_ = new EquipmentPreview(x0, yy, fw, e.kind == ElementKind::ShootPoint ? 150 : 96);
+    preview_->setElement(e);
+    yy += preview_->h() + 10;
+    if (e.kind == ElementKind::ShootPoint) {
+        auto* cat = new Fl_Button(x0, yy, fw, 28, "Sfoglia il catalogo illustrato...");
+        cat->callback([](Fl_Widget*, void* d) {
+            auto* self = static_cast<PropertiesPanel*>(d);
+            if (self->onOpenCatalog) self->onOpenCatalog();
+        }, this);
+        yy += 36;
+    }
 
     name_ = field<Fl_Input>(yy, x0, fw, "Nome");
     name_->value(e.name.c_str());
@@ -256,7 +274,8 @@ void PropertiesPanel::buildElement(SceneElement& e, int& yy, int fw) {
 
     auto* del = new Fl_Button(x0, yy, fw, 28, "Elimina elemento");
     del->callback(cbDelete, this);
-    del->color(fl_rgb_color(235, 200, 200));
+    del->color(fl_rgb_color(246, 214, 214));
+    del->labelcolor(fl_rgb_color(150, 40, 40));
     yy += 40;
     refreshValues();
 }
@@ -401,7 +420,10 @@ void PropertiesPanel::cbLens(Fl_Widget* w, void* data) {
     SELF->rebuildLater();
 }
 void PropertiesPanel::cbFocal(Fl_Widget* w, void* data) {
-    if (auto* e = ELEM) e->focalMm = static_cast<Fl_Valuator*>(w)->value();
+    if (auto* e = ELEM) {
+        e->focalMm = static_cast<Fl_Valuator*>(w)->value();
+        if (SELF->preview_) SELF->preview_->setElement(*e);
+    }
     SELF->fillCharacteristics(*ELEM);
     SELF->changed();
 }

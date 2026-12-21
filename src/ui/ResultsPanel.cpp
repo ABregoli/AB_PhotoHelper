@@ -2,6 +2,8 @@
 
 #include <FL/fl_draw.H>
 
+#include "Theme.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -20,7 +22,7 @@ constexpr int kTilesW = 360;
 
 void SettingsTiles::draw() {
     fl_push_clip(x(), y(), w(), h());
-    fl_color(fl_rgb_color(236, 238, 242));
+    fl_color(theme::panelBg());
     fl_rectf(x(), y(), w(), h());
     if (!rec_.valid) {
         fl_color(fl_rgb_color(120, 60, 60));
@@ -43,8 +45,10 @@ void SettingsTiles::draw() {
     const int th = std::min(80, h() - 40);
     for (int i = 0; i < 4; ++i) {
         const int tx = x() + gap + i * (tw + gap), ty = y() + gap;
-        fl_color(fl_rgb_color(30, 40, 60));
-        fl_rectf(tx, ty, tw, th);
+        theme::softShadow(tx, ty, tw, th, 10);
+        theme::verticalGradient(tx, ty, tw, th, theme::headerTop(), theme::headerBottom(), 10);
+        fl_color(theme::accent());
+        fl_rectf(tx + 10, ty + th - 5, tw - 20, 2);
         fl_color(fl_rgb_color(150, 170, 200));
         fl_font(FL_HELVETICA_BOLD, 10);
         fl_draw(tiles[i].label, tx + 8, ty + 16);
@@ -63,11 +67,10 @@ void SettingsTiles::draw() {
                              (rec_.flashMode ? "   \xC2\xB7   flash" : "");
     fl_draw(conf.c_str(), x() + gap, by + 10);
     const int barW = w() - 2 * gap;
-    fl_color(fl_rgb_color(210, 214, 222));
-    fl_rectf(x() + gap, by + 16, barW, 8);
+    theme::roundedRect(x() + gap, by + 16, barW, 8, 4, fl_rgb_color(214, 218, 226));
     const double c = rec_.confidence;
     fl_color(c > 0.66 ? fl_rgb_color(70, 170, 90) : c > 0.33 ? fl_rgb_color(230, 170, 50) : fl_rgb_color(210, 80, 70));
-    fl_rectf(x() + gap, by + 16, static_cast<int>(barW * c), 8);
+    theme::roundedRect(x() + gap, by + 16, std::max(8, static_cast<int>(barW * c)), 8, 4, fl_color());
     fl_pop_clip();
 }
 

@@ -1,12 +1,15 @@
 // Test del motore di calcolo e dei componenti non grafici (nessuna dipendenza esterna).
 
+#include "ai/ComputeBackend.h"
 #include "ai/SettingsEngine.h"
 #include "core/Equipment.h"
 #include "core/Scene.h"
 #include "core/Updater.h"
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
+#include <vector>
 #include <string>
 
 namespace {
@@ -229,6 +232,52 @@ void testUpdater() {
     CHECK(!bad.ok);
     CHECK(bad.error.find("Not Found") != std::string::npos);
 }
+void testGpuMatchesCpu() {
+    ComputeBackend& b = ComputeBackend::instance();
+    if (!b.gpuAvailable()) {
+        std::printf("OpenCL non disponibile (%s): test GPU saltati\n", b.gpuError().c_str());
+        return;
+    }
+    std::printf("OpenCL: %s%s\n", b.gpuDeviceName().c_str(), b.gpuIsRealGpu() ? "" : " (dispositivo CPU)");
+    Scene s;
+    s.goal = ShootGoal::Portrait;
+    s.ambient = Ambient::DimIndoor;
+    s.add(ElementKind::Person, 3, 0);
+    SceneElement& light = s.add(ElementKind::Softbox, 2, -1);
+    light.angleDeg = 45;
+    addCamera(s, 0, 0, "Canon EF 50mm f/1.8 STM");
+    b.setMode(ComputeBackend::Mode::Cpu);
+    const Recommendation cpu = SettingsEngine().compute(s);
+    b.setMode(ComputeBackend::Mode::Gpu);
+    const Recommendation gpu = SettingsEngine().compute(s);
+    b.setMode(ComputeBackend::Mode::Auto);
+    CHECK(gpu.computeBackend.rfind("GPU", 0) == 0);
+    CHECK(cpu.computeBackend == "CPU");
+    CHECK(std::fabs(cpu.aperture - gpu.aperture) < 1e-9);
+    CHECK(std::fabs(cpu.shutterS - gpu.shutterS) < 1e-9);
+    CHECK(cpu.iso == gpu.iso);
+
+    const std::vector<double> lights = {0, 0, 0, 4000, 0, 2, 1, 3.14159, 1500, 0};
+    std::vector<float> mc, mg;
+    b.setMode(ComputeBackend::Mode::Cpu);
+    b.lightMap(lights, 80, -2, -2, 0.02, 200, 200, mc);
+    b.setMode(ComputeBackend::Mode::Gpu);
+    b.lightMap(lights, 80, -2, -2, 0.02, 200, 200, mg);
+    b.setMode(ComputeBackend::Mode::Auto);
+    double maxDiff = 0;
+    for (size_t i = 0; i < mc.size(); ++i) maxDiff = std::max(maxDiff, static_cast<double>(std::fabs(mc[i] - mg[i])));
+    CHECK(maxDiff < 0.01);
+}
+
+void testLightMapCpu() {
+    ComputeBackend& b = ComputeBackend::instance();
+    b.setMode(ComputeBackend::Mode::Cpu);
+    std::vector<float> m;
+    // Luce a (0,0) verso destra: a 1 m frontale ~4000 lux -> EV100 ~ log2(4000/2.5) = 10.6
+    b.lightMap({0, 0, 0, 4000, 0}, 0, 1.0, 0.0, 1.0, 1, 1, m);
+    b.setMode(ComputeBackend::Mode::Auto);
+    CHECK(m.size() == 1 && std::fabs(m[0] - std::log2(4000 / 2.5)) < 0.01);
+}
 }  // namespace
 
 int main() {
@@ -244,6 +293,8 @@ int main() {
     testInverseSquare();
     testSaveLoad();
     testUpdater();
+    testLightMapCpu();
+    testGpuMatchesCpu();
     std::printf("%d controlli, %d falliti\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

@@ -21,6 +21,8 @@ public:
     void select(int id);
     void setOverlay(const std::string& text) { overlay_ = text; redraw(); }
     void resetView();
+    void setShowLightMap(bool on) { showLightMap_ = on; redraw(); }
+    bool showLightMap() const { return showLightMap_; }
     // Aggiunge un elemento al centro della vista (doppio clic nella palette).
     void addAtCenter(ElementKind kind);
 
@@ -37,6 +39,8 @@ private:
     int toPxY(double m) const { return y() + originY_ + static_cast<int>(m * scale_); }
     int hitTest(int px, int py) const;
     void drawGrid();
+    void drawBackground();
+    void drawLightMap();
     void drawElement(const SceneElement& e, bool sel);
     void drawShootPoint(const SceneElement& e, bool sel);
     void drawCone(const SceneElement& e);
@@ -55,6 +59,8 @@ private:
     int panStartX_ = 0, panStartY_ = 0, panOrigX_ = 0, panOrigY_ = 0;
     int dropX_ = -1, dropY_ = -1;
     std::string overlay_;
+    bool showLightMap_ = false;
+    std::string lastMapBackend_;
 };
 
 }  // namespace ph

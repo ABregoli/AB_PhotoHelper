@@ -1,5 +1,8 @@
 #include "SettingsEngine.h"
 
+#include "ComputeBackend.h"
+#include "ComputeKernels.cl.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -273,7 +276,30 @@ Recommendation SettingsEngine::compute(const Scene& scene) const {
     const double maxN = lens.maxApertureAt(focal);
 
     // --- Ricerca della combinazione ottimale.
-    std::vector<ExposureCandidate> all;
+    // Si generano tutte le combinazioni valide; il costo di ognuna è calcolato da ComputeBackend
+    // (CPU o GPU) con la funzione condivisa ph_candidate_cost.
+    constexpr double kNoLimit = 1e30;
+    std::vector<double> params(P_COUNT, 0.0);
+    params[P_EV100] = r.ev100;
+    params[P_FLASH] = r.flashMode ? 1 : 0;
+    params[P_FLASH_N100] = flashN100;
+    params[P_BASE_ISO] = cam.baseIso;
+    params[P_USABLE_ISO] = cam.usableIso;
+    params[P_VIDEO] = video ? 1 : 0;
+    params[P_VIDEO_SHUTTER] = videoShutter;
+    params[P_MOTION_LIMIT] = std::isinf(motionLimit) ? kNoLimit : motionLimit;
+    params[P_HANDHELD_LIMIT] = std::isinf(handheldLimit) ? kNoLimit : handheldLimit;
+    params[P_NIGHT_TRIPOD] = goal == ShootGoal::Night && sp->tripod ? 1 : 0;
+    params[P_WANTS_INFINITY] = wantsInfinity ? 1 : 0;
+    params[P_REQUIRED_DOF] = requiredDof;
+    params[P_GOAL_PREF] = (goal == ShootGoal::Product || goal == ShootGoal::Landscape || goal == ShootGoal::Night) ? 1
+                          : goal == ShootGoal::Sport                                                              ? 2
+                                                                                                                  : 0;
+    params[P_MAX_N] = maxN;
+    params[P_DIFFRACTION_N] = diffractionN;
+    params[P_SHARP_GOAL] = (goal == ShootGoal::Product || goal == ShootGoal::Landscape) ? 1 : 0;
+
+    std::vector<double> cand;
     for (double n : kApertures) {
         if (n < maxN - 0.05 || n > lens.apertureMin + 0.05) continue;
         double nearM, farM;
@@ -285,48 +311,19 @@ Recommendation SettingsEngine::compute(const Scene& scene) const {
             if (video && t > 1.0 / scene.videoFps) continue;
             for (int iso : kIsos) {
                 if (iso < cam.baseIso || iso > cam.maxIso) continue;
-                // Errore di esposizione (stop): > 0 significa troppa luce.
-                const double ambErr = r.ev100 + std::log2(iso / 100.0) - std::log2(n * n / t);
-                double err = ambErr;
-                if (r.flashMode) {
-                    const double flashErr = 2.0 * std::log2(flashN100 * std::sqrt(iso / 100.0) / n);
-                    err = std::log2(std::pow(2.0, flashErr) + std::pow(2.0, ambErr));
-                }
-                double cost = (err > 0 ? 14.0 : 10.0) * err * err;
-                // Rumore.
-                cost += 0.35 * std::log2(static_cast<double>(iso) / cam.baseIso);
-                if (iso > cam.usableIso) cost += 3.0 * std::pow(std::log2(static_cast<double>(iso) / cam.usableIso), 2) + 1.0;
-                // Mosso.
-                if (video) {
-                    cost += 6.0 * std::fabs(std::log2(t / videoShutter));
-                } else {
-                    // Il mosso del soggetto rovina lo scatto più del rumore: pesa di più del mosso da mano.
-                    if (t > motionLimit) cost += 2.0 + 8.0 * std::pow(std::log2(t / motionLimit), 2);
-                    else if (t > handheldLimit) cost += 1.0 + 4.0 * std::pow(std::log2(t / handheldLimit), 2);
-                }
-                if (goal == ShootGoal::Night && sp->tripod) cost -= 0.1 * std::log2(std::max(1.0, t * 30));
-                // Profondità di campo.
-                if (wantsInfinity) {
-                    if (farM >= 0) cost += 3.0;
-                } else if (dofTotal < requiredDof) {
-                    cost += 5.0 * std::pow(std::log2(requiredDof / std::max(1e-4, dofTotal)), 2);
-                }
-                switch (goal) {
-                    case ShootGoal::Portrait:
-                    case ShootGoal::Event:
-                    case ShootGoal::Video: cost += 0.45 * std::log2(n / maxN); break;
-                    case ShootGoal::Product:
-                    case ShootGoal::Landscape:
-                    case ShootGoal::Night: cost += 0.6 * std::fabs(std::log2(n / 8.0)); break;
-                    case ShootGoal::Sport: cost += 0.2 * std::log2(n / maxN); break;
-                }
-                // Diffrazione e morbidezza a tutta apertura.
-                if (n > diffractionN) cost += 0.8 * std::log2(n / diffractionN);
-                if (n < maxN * 1.2 && (goal == ShootGoal::Product || goal == ShootGoal::Landscape)) cost += 0.3;
-                all.push_back({n, t, iso, err, cost});
+                cand.insert(cand.end(), {n, t, static_cast<double>(iso), dofTotal, farM < 0 ? 1.0 : 0.0});
             }
         }
     }
+    std::vector<double> costs;
+    ComputeBackend& backend = ComputeBackend::instance();
+    backend.evaluateCandidates(params, cand, costs);
+    r.computeBackend = backend.lastBackendUsed();
+    r.candidatesEvaluated = static_cast<int>(cand.size() / 5);
+    std::vector<ExposureCandidate> all;
+    all.reserve(cand.size() / 5);
+    for (size_t i = 0; i < cand.size() / 5; ++i)
+        all.push_back({cand[i * 5], cand[i * 5 + 1], static_cast<int>(cand[i * 5 + 2]), costs[i * 2 + 1], costs[i * 2]});
     if (all.empty()) {
         r.error = "Nessuna combinazione valida per questa fotocamera e questo obiettivo.";
         return r;

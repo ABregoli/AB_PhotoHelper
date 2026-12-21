@@ -1,6 +1,9 @@
 #include "MainWindow.h"
 
 #include "DockPanel.h"
+#include "EquipmentCatalog.h"
+#include "Theme.h"
+#include "ai/ComputeBackend.h"
 #include "PalettePanel.h"
 #include "PropertiesPanel.h"
 #include "ResultsPanel.h"
@@ -10,6 +13,7 @@
 #include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_ask.H>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -38,7 +42,13 @@ enum Action {
     ActAutoHideAll,
     ActResetView,
     ActCheckUpdates,
-    ActAbout
+    ActAbout,
+    ActCatalog,
+    ActLightMap,
+    ActComputeAuto,
+    ActComputeCpu,
+    ActComputeGpu,
+    ActComputeInfo
 };
 
 int idxPalette = -1, idxProps = -1, idxResults = -1;
@@ -63,7 +73,8 @@ MainWindow::MainWindow(int W, int H)
 
     menu_ = new Fl_Menu_Bar(0, 0, W, kMenuH);
     menu_->box(FL_FLAT_BOX);
-    menu_->color(fl_rgb_color(245, 246, 248));
+    menu_->color(fl_rgb_color(250, 251, 253));
+    menu_->textsize(13);
     auto act = [](int a) { return reinterpret_cast<void*>(static_cast<intptr_t>(a)); };
     menu_->add("&File/&Nuova scena", FL_COMMAND + 'n', menuCb, act(ActNew));
     menu_->add("&File/&Apri scena...", FL_COMMAND + 'o', menuCb, act(ActOpen));
@@ -76,7 +87,13 @@ MainWindow::MainWindow(int W, int H)
                             FL_MENU_TOGGLE | FL_MENU_VALUE | FL_MENU_DIVIDER);
     menu_->add("&Visualizza/&Ancora tutti i pannelli", 0, menuCb, act(ActPinAll));
     menu_->add("&Visualizza/Tutti i pannelli a &scomparsa", 0, menuCb, act(ActAutoHideAll), FL_MENU_DIVIDER);
+    menu_->add("&Visualizza/&Mappa della luce sul piano", FL_COMMAND + 'l', menuCb, act(ActLightMap), FL_MENU_TOGGLE);
     menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
+    menu_->add("A&ttrezzatura/&Catalogo fotocamere e obiettivi...", FL_COMMAND + 'k', menuCb, act(ActCatalog));
+    menu_->add("&Elaborazione/&Automatica (GPU se conviene)", 0, menuCb, act(ActComputeAuto), FL_MENU_RADIO | FL_MENU_VALUE);
+    menu_->add("&Elaborazione/Solo &CPU", 0, menuCb, act(ActComputeCpu), FL_MENU_RADIO);
+    menu_->add("&Elaborazione/&GPU (OpenCL)", 0, menuCb, act(ActComputeGpu), FL_MENU_RADIO | FL_MENU_DIVIDER);
+    menu_->add("&Elaborazione/&Informazioni sul dispositivo...", 0, menuCb, act(ActComputeInfo));
     menu_->add("&Aiuto/Controlla &aggiornamenti...", 0, menuCb, act(ActCheckUpdates));
     menu_->add("&Aiuto/&Informazioni su photoHelper", 0, menuCb, act(ActAbout));
 
@@ -109,7 +126,7 @@ MainWindow::MainWindow(int W, int H)
 
     status_ = new Fl_Box(0, H - kStatusH, W, kStatusH);
     status_->box(FL_FLAT_BOX);
-    status_->color(fl_rgb_color(52, 62, 82));
+    status_->color(theme::headerBottom());
     status_->labelcolor(FL_WHITE);
     status_->labelsize(12);
     status_->align(FL_ALIGN_LEFT | FL_ALIGN_INSIDE);
@@ -134,6 +151,7 @@ MainWindow::MainWindow(int W, int H)
         recompute();
     };
     properties_->onSelect = [this](int id) { canvas_->select(id); };
+    properties_->onOpenCatalog = [this] { openCatalog(); };
     properties_->onDelete = [this](int id) {
         scene_.remove(id);
         canvas_->select(0);
@@ -230,11 +248,74 @@ void MainWindow::recompute() {
                       SettingsEngine::formatShutter(r.shutterS).c_str(), r.iso, r.whiteBalanceK);
         canvas_->setOverlay(buf);
         setStatus(std::string("Consiglio: ") + buf + "   |   " + std::to_string(scene_.elements().size()) +
-                  " elementi sul piano   |   photoHelper " + Updater::currentVersion().str());
+                  " elementi sul piano   |   " + std::to_string(r.candidatesEvaluated) + " combinazioni valutate su " +
+                  r.computeBackend + "   |   photoHelper " + Updater::currentVersion().str());
     } else {
         canvas_->setOverlay("");
         setStatus(r.error + "   |   photoHelper " + Updater::currentVersion().str());
     }
+}
+
+void MainWindow::setComputeMode(int mode) {
+    ComputeBackend& b = ComputeBackend::instance();
+    if (mode == 2 && !b.gpuAvailable()) {
+        fl_alert("GPU non disponibile: %s.\nResta attiva l'elaborazione su CPU.", b.gpuError().c_str());
+        mode = 0;
+    }
+    b.setMode(mode == 1 ? ComputeBackend::Mode::Cpu : mode == 2 ? ComputeBackend::Mode::Gpu : ComputeBackend::Mode::Auto);
+    // Allinea i pulsanti radio del menu.
+    for (int i = 0; i < menu_->size(); ++i) {
+        Fl_Menu_Item& it = const_cast<Fl_Menu_Item&>(menu_->menu()[i]);
+        if (it.callback() != menuCb) continue;
+        const int a = static_cast<int>(reinterpret_cast<intptr_t>(it.user_data()));
+        if (a == ActComputeAuto || a == ActComputeCpu || a == ActComputeGpu) {
+            if (a - ActComputeAuto == mode) it.setonly();
+        }
+    }
+    canvas_->redraw();
+    recompute();
+}
+
+void MainWindow::openCatalog() {
+    const SceneElement* sp = scene_.shootPoint();
+    if (!sp) {
+        SceneElement& e = scene_.add(ElementKind::ShootPoint, canvas_ ? 0 : 0, 0);
+        sp = &e;
+        canvas_->redraw();
+    }
+    if (!catalog_) {
+        catalog_ = new EquipmentCatalog();
+        catalog_->onCameraPicked = [this](int ci) {
+            for (auto& e : scene_.elements()) {
+                if (e.kind != ElementKind::ShootPoint) continue;
+                const auto& db = EquipmentDatabase::instance();
+                e.cameraIndex = ci;
+                const auto lenses = db.lensesForCamera(ci);
+                if (std::find(lenses.begin(), lenses.end(), e.lensIndex) == lenses.end()) {
+                    e.lensIndex = lenses.front();
+                    e.focalMm = db.lenses()[e.lensIndex].focalMin;
+                }
+                canvas_->select(e.id);
+                properties_->showElement(e.id);
+                catalog_->open(e.cameraIndex, e.lensIndex);
+            }
+            canvas_->redraw();
+            recompute();
+        };
+        catalog_->onLensPicked = [this](int li) {
+            for (auto& e : scene_.elements()) {
+                if (e.kind != ElementKind::ShootPoint) continue;
+                const Lens& l = EquipmentDatabase::instance().lenses()[li];
+                e.lensIndex = li;
+                e.focalMm = std::clamp(e.focalMm, l.focalMin, std::max(l.focalMin, l.focalMax));
+                canvas_->select(e.id);
+                properties_->showElement(e.id);
+            }
+            canvas_->redraw();
+            recompute();
+        };
+    }
+    catalog_->open(sp->cameraIndex, sp->lensIndex);
 }
 
 void MainWindow::loadExampleScene() {
@@ -321,6 +402,23 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
             }
             break;
         case ActResetView: self->canvas_->resetView(); break;
+        case ActLightMap: self->canvas_->setShowLightMap(!self->canvas_->showLightMap()); break;
+        case ActCatalog: self->openCatalog(); break;
+        case ActComputeAuto: self->setComputeMode(0); break;
+        case ActComputeCpu: self->setComputeMode(1); break;
+        case ActComputeGpu: self->setComputeMode(2); break;
+        case ActComputeInfo: {
+            ComputeBackend& b = ComputeBackend::instance();
+            if (b.gpuAvailable())
+                fl_message("Dispositivo OpenCL: %s%s\n\nModalità: %s\nUltimo calcolo eseguito su: %s",
+                           b.gpuDeviceName().c_str(), b.gpuIsRealGpu() ? " (GPU)" : " (CPU tramite OpenCL)",
+                           computeModeLabel(b.mode()), b.lastBackendUsed().c_str());
+            else
+                fl_message("Nessuna GPU utilizzabile: %s.\nI calcoli vengono eseguiti sulla CPU.\n\n"
+                           "Per usare la GPU installa i driver aggiornati della scheda video (includono OpenCL).",
+                           b.gpuError().c_str());
+            break;
+        }
         case ActCheckUpdates: self->checkForUpdates(false); break;
         case ActAbout:
             fl_message_title("Informazioni");

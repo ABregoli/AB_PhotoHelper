@@ -68,6 +68,10 @@ struct Recommendation {
     std::vector<LightContribution> lights;
     std::vector<ExposureCandidate> alternatives;
     std::vector<std::string> notes;
+
+    // Dove è stato eseguito il calcolo ("CPU" o "GPU: <dispositivo>") e quante combinazioni.
+    std::string computeBackend;
+    int candidatesEvaluated = 0;
 };
 
 class SettingsEngine {

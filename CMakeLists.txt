@@ -17,14 +17,26 @@ set(PHOTOHELPER_UPDATE_REPO "ABregoli/AB_PhotoHelper" CACHE STRING "Repository G
 option(PHOTOHELPER_STATIC_FLTK "Collega FLTK staticamente (eseguibile portabile)" OFF)
 option(PHOTOHELPER_BUILD_TESTS "Compila i test del motore" ON)
 
+find_package(Threads REQUIRED)
+
 # --------------------------------------------------------------------- libreria core (senza GUI)
+# Sorgente OpenCL incorporato nell'eseguibile (stesso file usato dal C++).
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/ai/ComputeKernels.cl.h PH_KERNEL_SOURCE)
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/KernelSource.h.tmp
+  "// Generato da CMake a partire da src/ai/ComputeKernels.cl.h: non modificare.\n#pragma once\nstatic const char* kKernelSource = R\"PHKERNEL(${PH_KERNEL_SOURCE})PHKERNEL\";\n")
+configure_file(${CMAKE_CURRENT_BINARY_DIR}/generated/KernelSource.h.tmp
+               ${CMAKE_CURRENT_BINARY_DIR}/generated/KernelSource.h COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/ai/ComputeKernels.cl.h)
+
 add_library(photohelper_core STATIC
   src/core/Equipment.cpp
   src/core/Scene.cpp
   src/core/Updater.cpp
+  src/ai/ComputeBackend.cpp
   src/ai/SettingsEngine.cpp
 )
-target_include_directories(photohelper_core PUBLIC src)
+target_include_directories(photohelper_core PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+target_link_libraries(photohelper_core PUBLIC ${CMAKE_DL_LIBS} Threads::Threads)
 target_compile_definitions(photohelper_core PUBLIC
   PHOTOHELPER_VERSION="${PHOTOHELPER_VERSION}"
   PHOTOHELPER_UPDATE_REPO="${PHOTOHELPER_UPDATE_REPO}")
@@ -68,20 +80,24 @@ else()
   endif()
 endif()
 
-find_package(Threads REQUIRED)
 
 # --------------------------------------------------------------------- applicazione
 add_executable(photoHelper WIN32
   src/main.cpp
   src/ui/DockPanel.cpp
+  src/ui/EquipmentCatalog.cpp
+  src/ui/Icons.cpp
   src/ui/MainWindow.cpp
   src/ui/PalettePanel.cpp
   src/ui/PropertiesPanel.cpp
   src/ui/ResultsPanel.cpp
   src/ui/SceneCanvas.cpp
+  src/ui/Theme.cpp
 )
 if(WIN32)
   target_sources(photoHelper PRIVATE resources/photoHelper.rc)
+  # FLTK 1.3 riconosce Windows dalla macro WIN32, che in modalità C++ standard non è predefinita.
+  target_compile_definitions(photoHelper PRIVATE WIN32)
 endif()
 target_include_directories(photoHelper PRIVATE src)
 target_include_directories(photoHelper SYSTEM PRIVATE ${PH_FLTK_INCLUDES})

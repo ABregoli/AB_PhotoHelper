@@ -13,6 +13,8 @@
 #include <FL/Fl_Value_Input.H>
 #include <FL/Fl_Value_Slider.H>
 
+#include "Icons.h"
+
 #include <functional>
 #include <string>
 
@@ -30,6 +32,7 @@ public:
     std::function<void()> onChanged;           // un valore è stato modificato
     std::function<void(int)> onSelect;         // selezione dall'elenco elementi
     std::function<void(int)> onDelete;         // richiesta di eliminare un elemento
+    std::function<void()> onOpenCatalog;       // apre il catalogo illustrato
 
     void resize(int x, int y, int w, int h) override;
 
@@ -73,6 +76,7 @@ private:
     Fl_Choice* lens_ = nullptr;
     Fl_Browser* specs_ = nullptr;
     Fl_Browser* list_ = nullptr;
+    EquipmentPreview* preview_ = nullptr;
 };
 
 // Rende sicura una stringa per Fl_Menu_::add (che interpreta '/', '&' e '_').
