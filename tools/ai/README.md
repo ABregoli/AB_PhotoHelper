@@ -9,6 +9,19 @@ photoHelper ha due "motori":
   eseguito con [llama.cpp](https://github.com/ggml-org/llama.cpp), incluso nell'eseguibile. Gira sul
   PC, senza Internet. La sua risposta è confrontata con il motore a regole.
 
+## Preset veloce e dettagliato
+
+L'assistente ha due preset, scelti in alto nella finestra; ognuno ricorda il proprio modello
+(`assistente.modello_veloce` e `assistente.modello_dettagliato` in `preferenze.txt`).
+
+- **Veloce**: il modello mini. Solo le impostazioni, in meno di un secondo, confrontate con il
+  motore a regole.
+- **Dettagliato**: un modello grande con template di chat (per esempio quello messo a punto qui
+  sotto). Prima le impostazioni, poi una spiegazione: perché quei valori, come regolare le luci, due
+  alternative con pro e contro e i rischi (mosso, rumore, profondità di campo, dominanti). Se non è
+  caricato nessun modello grande mostra l'analisi completa del motore a regole. Anche la *Domanda
+  libera* usa il modello del preset scelto.
+
 ## Modello mini (incluso)
 
 `models/photohelper-mini.gguf` è un piccolo Llama (circa 6,7 milioni di parametri) addestrato da zero

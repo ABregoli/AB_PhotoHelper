@@ -51,6 +51,9 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   diaframma, tempo, ISO, bilanciamento e messa a fuoco, e l'app confronta la risposta con il motore.
   Si può caricare qualunque modello GGUF: con un modello instruct (o uno messo a punto con
   `tools/ai/finetune_lora.py`) funziona anche la *Domanda libera*, con la scena come contesto.
+  Due **preset**, ognuno con il suo modello: *Veloce* (modello mini, solo le impostazioni in meno di
+  un secondo) e *Dettagliato* (modello grande: impostazioni più una spiegazione su luci, alternative
+  e rischi; senza modello grande mostra l'analisi completa del motore a regole).
   Dataset e script di addestramento in [`tools/ai`](tools/ai/README.md)
   (`photoHelper --genera-dataset dataset.jsonl 50000`).
 

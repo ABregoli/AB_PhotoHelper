@@ -13,6 +13,7 @@
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
 #include <FL/Fl_Check_Button.H>
+#include <FL/Fl_Choice.H>
 #include <FL/Fl_Input.H>
 #include <FL/Fl_Native_File_Chooser.H>
 #include <FL/Fl_Text_Buffer.H>
@@ -40,13 +41,28 @@ double nowSeconds() {
 double evOf(double n, double t, int iso) { return std::log2(n * n / t) - std::log2(iso / 100.0); }
 
 std::string miniModelDir() { return (std::filesystem::path(EquipmentDatabase::libraryDir()) / "modelli").string(); }
+
+std::string fmt(const char* f, double v) {
+    char buf[96];
+    std::snprintf(buf, sizeof buf, f, v);
+    return buf;
+}
+
+const char* kDetailedSystem =
+    "Sei un fotografo e direttore della fotografia esperto. Rispondi in italiano, in modo concreto e ordinato.";
 }  // namespace
 
 AssistantWindow::AssistantWindow(const Scene& scene)
-    : Fl_Double_Window(780, 640, "Assistente AI locale (llama.cpp)"), scene_(scene) {
-    size_range(560, 420);
+    : Fl_Double_Window(800, 680, "Assistente AI locale (llama.cpp)"), scene_(scene) {
+    size_range(580, 460);
     color(theme::panelBg());
-    modelInfo_ = new Fl_Box(kPad, kPad, w() - 2 * kPad, 46);
+    presetChoice_ = new Fl_Choice(0, 0, 10, 28, "Preset");
+    presetChoice_->add("Veloce: modello mini, solo impostazioni");
+    presetChoice_->add("Dettagliato: modello grande, impostazioni e spiegazione");
+    presetChoice_->value(0);
+    presetChoice_->labelfont(FL_HELVETICA_BOLD);
+    presetChoice_->labelsize(13);
+    modelInfo_ = new Fl_Box(0, 0, 10, 46);
     modelInfo_->box(FL_FLAT_BOX);
     modelInfo_->color(FL_WHITE);
     modelInfo_->align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT | FL_ALIGN_WRAP);
@@ -76,12 +92,11 @@ AssistantWindow::AssistantWindow(const Scene& scene)
     status_->labelsize(12);
     status_->labelcolor(theme::mutedText());
 
-    loadBtn_->callback(buttonCb, this);
-    downloadBtn_->callback(buttonCb, this);
-    askBtn_->callback(buttonCb, this);
-    questionBtn_->callback(buttonCb, this);
-    question_->callback(buttonCb, this);
-    stopBtn_->callback(buttonCb, this);
+    for (Fl_Widget* w : {static_cast<Fl_Widget*>(presetChoice_), static_cast<Fl_Widget*>(loadBtn_),
+                         static_cast<Fl_Widget*>(downloadBtn_), static_cast<Fl_Widget*>(askBtn_),
+                         static_cast<Fl_Widget*>(questionBtn_), static_cast<Fl_Widget*>(question_),
+                         static_cast<Fl_Widget*>(stopBtn_)})
+        w->callback(buttonCb, this);
     stopBtn_->deactivate();
     resizable(output_);
     end();
@@ -93,7 +108,6 @@ AssistantWindow::AssistantWindow(const Scene& scene)
 AssistantWindow::~AssistantWindow() {
     stop_ = true;
     if (worker_.joinable()) worker_.join();
-    Fl::remove_timeout(nullptr, this);
     output_->buffer(nullptr);
     delete buffer_;
 }
@@ -106,6 +120,8 @@ void AssistantWindow::resize(int X, int Y, int W, int H) {
 void AssistantWindow::layout() {
     const int W = w() - 2 * kPad;
     int y = kPad;
+    presetChoice_->resize(kPad + 60, y, std::min(W - 60, 420), 28);
+    y += 36;
     modelInfo_->resize(kPad, y, W, 46);
     y += 52;
     loadBtn_->resize(kPad, y, 200, 28);
@@ -125,12 +141,14 @@ void AssistantWindow::layout() {
 
 void AssistantWindow::buttonCb(Fl_Widget* w, void* data) {
     auto* self = static_cast<AssistantWindow*>(data);
-    if (w == self->loadBtn_) {
+    if (w == self->presetChoice_) {
+        self->setPreset(self->presetChoice_->value() == 1 ? Detailed : Fast);
+    } else if (w == self->loadBtn_) {
         Fl_Native_File_Chooser fc;
-        fc.title("Scegli un modello GGUF");
+        fc.title(self->preset_ == Fast ? "Modello GGUF per il preset veloce" : "Modello GGUF per il preset dettagliato");
         fc.type(Fl_Native_File_Chooser::BROWSE_FILE);
         fc.filter("Modelli GGUF\t*.gguf");
-        if (fc.show() == 0) self->loadModel(fc.filename(), false);
+        if (fc.show() == 0) self->loadModel(self->preset_, fc.filename(), false);
     } else if (w == self->downloadBtn_) {
         self->downloadMini();
     } else if (w == self->askBtn_) {
@@ -142,28 +160,39 @@ void AssistantWindow::buttonCb(Fl_Widget* w, void* data) {
     }
 }
 
+void AssistantWindow::setPreset(Preset p) {
+    preset_ = p;
+    presetChoice_->value(p == Detailed ? 1 : 0);
+    updateModelInfo();
+}
+
 void AssistantWindow::open(const Recommendation& rec) {
     rec_ = rec;
-    if (!llm_.loaded() && LocalLlm::available()) {
-        // Prima il modello scelto l'ultima volta, poi il modello mini accanto all'eseguibile.
-        if (modelPath_.empty() || !loadModel(modelPath_, true)) {
-            const std::string mini = LocalLlm::defaultModelPath();
-            if (!mini.empty()) loadModel(mini, true);
+    if (LocalLlm::available()) {
+        // Ogni preset riprende il modello scelto l'ultima volta; il veloce, in mancanza, il modello mini.
+        for (Preset p : {Fast, Detailed}) {
+            if (llm(p).loaded()) continue;
+            if (!modelPath_[p].empty() && loadModel(p, modelPath_[p], true)) continue;
+            if (p == Fast) {
+                const std::string mini = LocalLlm::defaultModelPath();
+                if (!mini.empty()) loadModel(Fast, mini, true);
+            }
         }
     }
+    updateModelInfo();
     show();
 }
 
-bool AssistantWindow::loadModel(const std::string& path, bool quiet) {
+bool AssistantWindow::loadModel(Preset p, const std::string& path, bool quiet) {
     if (busy_) return false;
     std::string err;
     fl_cursor(FL_CURSOR_WAIT);
     Fl::flush();
-    const bool ok = llm_.load(path, err);
+    const bool ok = llm(p).load(path, err);
     fl_cursor(FL_CURSOR_DEFAULT);
     if (ok) {
-        modelPath_ = path;
-        status_->copy_label(("Modello caricato: " + path).c_str());
+        modelPath_[p] = path;
+        status_->copy_label(((p == Fast ? "Preset veloce: " : "Preset dettagliato: ") + path).c_str());
     } else if (!quiet) {
         fl_alert("Impossibile caricare il modello:\n%s\n\n%s", path.c_str(), err.c_str());
     }
@@ -172,25 +201,30 @@ bool AssistantWindow::loadModel(const std::string& path, bool quiet) {
 }
 
 void AssistantWindow::updateModelInfo() {
+    const LocalLlm& m = llm(preset_);
     std::string t;
     if (!LocalLlm::available()) {
         t = "Questa versione di photoHelper non include llama.cpp.";
-    } else if (!llm_.loaded()) {
-        t = "Nessun modello caricato. Usa \"Scarica il modello mini\" (addestrato sul motore di photoHelper, circa "
-            "7 MB) oppure \"Carica modello GGUF...\" per un modello tuo.";
+    } else if (!m.loaded()) {
+        t = preset_ == Fast ? "Nessun modello per il preset veloce. Usa \"Scarica il modello mini\" (circa 7 MB) oppure "
+                              "\"Carica modello GGUF...\"."
+                            : "Nessun modello grande caricato: verrà mostrata l'analisi completa del motore a regole. "
+                              "Carica un modello GGUF messo a punto con tools/ai/finetune_lora.py o un modello instruct.";
     } else {
-        t = "Modello: " + llm_.description() + "\n";
-        if (llm_.isPhotoHelperModel())
-            t += llm_.hasChatTemplate() ? "Addestrato sulle impostazioni di photoHelper; risponde anche a domande libere."
-                                        : "Addestrato sulle impostazioni di photoHelper (solo impostazioni della scena).";
+        t = "Modello: " + m.description() + "\n";
+        if (m.isPhotoHelperModel())
+            t += m.hasChatTemplate() ? "Addestrato sulle impostazioni di photoHelper; risponde anche a domande libere."
+                                     : "Addestrato sulle impostazioni di photoHelper (solo impostazioni della scena).";
         else
-            t += llm_.hasChatTemplate() ? "Modello generico: risponde alle domande libere con la scena come contesto."
-                                        : "Modello senza template di chat: le risposte potrebbero essere poco utili.";
+            t += m.hasChatTemplate() ? "Modello generico: risponde con la scena come contesto."
+                                     : "Modello senza template di chat: le risposte potrebbero essere poco utili.";
     }
     modelInfo_->copy_label(t.c_str());
-    const bool ready = llm_.loaded() && !busy_ && !downloading_;
-    if (ready) askBtn_->activate(); else askBtn_->deactivate();
-    const bool chat = ready && (llm_.hasChatTemplate() || !llm_.isPhotoHelperModel());
+    const bool idle = !busy_ && !downloading_;
+    // Il dettagliato funziona anche senza modello (analisi del motore a regole).
+    const bool canAsk = idle && (m.loaded() || preset_ == Detailed);
+    if (canAsk) askBtn_->activate(); else askBtn_->deactivate();
+    const bool chat = idle && m.loaded() && (m.hasChatTemplate() || !m.isPhotoHelperModel());
     if (chat) {
         question_->activate();
         questionBtn_->activate();
@@ -198,8 +232,10 @@ void AssistantWindow::updateModelInfo() {
         question_->deactivate();
         questionBtn_->deactivate();
     }
-    if (LocalLlm::available() && !busy_ && !downloading_) loadBtn_->activate(); else loadBtn_->deactivate();
-    if (LocalLlm::available() && !busy_ && !downloading_) downloadBtn_->activate(); else downloadBtn_->deactivate();
+    if (idle) presetChoice_->activate(); else presetChoice_->deactivate();
+    if (LocalLlm::available() && idle) loadBtn_->activate(); else loadBtn_->deactivate();
+    if (LocalLlm::available() && idle && preset_ == Fast) downloadBtn_->show(); else downloadBtn_->hide();
+    if (LocalLlm::available() && idle) downloadBtn_->activate(); else downloadBtn_->deactivate();
     redraw();
 }
 
@@ -216,72 +252,177 @@ void AssistantWindow::append(const std::string& text) {
     output_->show_insert_position();
 }
 
+void AssistantWindow::showEngineDetails() {
+    const Recommendation& r = rec_;
+    std::string t = "ANALISI COMPLETA DEL MOTORE A REGOLE\n" + aiAnswer(r) + "\n";
+    t += "Modo di esposizione: " + r.exposureMode + "\nMisurazione: " + r.meteringMode + "\nStabilizzazione: " +
+         r.stabilization + "\nFormato: " + r.fileFormat + "\n\n";
+    t += "Soggetto: " + r.subjectName + fmt(" a %.2f m", r.subjectDistanceM) + fmt(", %.0f lux", r.subjectLux) +
+         fmt(" (EV100 %.1f)\n", r.ev100);
+    t += fmt("Focale %.0f mm", r.focalMm) + fmt(" (equivalente %.0f mm)", r.equivalentFocalMm) +
+         fmt(", campo orizzontale %.1f gradi", r.fovHorizontalDeg) + fmt(", inquadratura larga %.2f m\n", r.frameWidthM);
+    t += "Profondità di campo: " + fmt("%.2f m", r.dofNearM) + " - " +
+         (r.dofFarM < 0 ? std::string("infinito") : fmt("%.2f m", r.dofFarM)) + fmt(" (iperfocale %.1f m)\n", r.hyperfocalM);
+    if (!r.lightingRatio.empty()) t += "Rapporto luci: " + r.lightingRatio + "\n";
+    if (!r.lights.empty()) {
+        t += "\nLUCI SUL SOGGETTO\n";
+        for (const auto& l : r.lights)
+            t += "- " + l.name + (l.flash ? fmt(": flash, f/%.1f a ISO 100", l.flashAperture) : fmt(": %.0f lux", l.lux)) +
+                 fmt(", %.0f K\n", l.colorTempK);
+    }
+    if (!r.notes.empty()) {
+        t += "\nCONSIGLI\n";
+        for (const auto& n : r.notes) t += "- " + n + "\n";
+    }
+    if (!r.alternatives.empty()) {
+        t += "\nALTERNATIVE\n";
+        for (const auto& a : r.alternatives)
+            t += "- " + SettingsEngine::formatAperture(a.aperture) + "  " + SettingsEngine::formatShutter(a.shutterS) +
+                 "  ISO " + std::to_string(a.iso) + fmt("  (%+.1f EV)\n", a.exposureErrorEv);
+    }
+    append(t);
+}
+
 void AssistantWindow::askSettings() {
-    if (busy_ || !llm_.loaded()) return;
+    if (busy_) return;
+    buffer_->text("");
     if (!rec_.valid) {
-        buffer_->text("");
         append("Il motore non riesce a valutare la scena: " + rec_.error +
                "\nAggiungi un punto di scatto e un soggetto, poi riprova.\n");
         return;
     }
     const std::string scene = aiScenePrompt(scene_, rec_);
-    buffer_->text("");
     if (showPrompt_->value()) append("SCENA INVIATA AL MODELLO\n" + scene + "\n");
-    if (llm_.isPhotoHelperModel() || !llm_.hasChatTemplate()) {
-        append("RISPOSTA DEL MODELLO LOCALE\n");
-        startGeneration(aiChatPrompt(scene), 120, kAiAnswerEnd, true);
-    } else {
-        // Modello generico: gli si chiede di rispondere nello stesso formato.
-        const std::string system =
-            "Sei un esperto di fotografia. Rispondi in italiano. Prima riga obbligatoria, esattamente nel formato: "
-            "Diaframma f/N | Tempo 1/T | ISO I | Bianco K K. Poi al massimo tre righe di consigli pratici.";
-        append("RISPOSTA DEL MODELLO LOCALE\n");
-        startGeneration(llm_.chatPrompt(system, "Scena da fotografare:\n" + scene + "Quali impostazioni uso?"), 300, "",
-                        true);
+    LocalLlm& m = llm(preset_);
+    if (preset_ == Fast) {
+        if (!m.loaded()) return;
+        if (m.isPhotoHelperModel() || !m.hasChatTemplate()) {
+            run({{&m, "IMPOSTAZIONI (preset veloce)\n", aiChatPrompt(scene), 120, kAiAnswerEnd, true}});
+        } else {
+            const std::string sys = "Sei un esperto di fotografia. Rispondi in italiano con una sola riga, esattamente nel "
+                                    "formato: Diaframma f/N | Tempo 1/T | ISO I | Bianco K K";
+            run({{&m, "IMPOSTAZIONI (preset veloce)\n", m.chatPrompt(sys, "Scena:\n" + scene), 60, "", true}});
+        }
+        return;
     }
+    // Preset dettagliato.
+    if (!m.loaded()) {
+        showEngineDetails();
+        append("\n(Carica un modello grande nel preset dettagliato per avere anche la spiegazione del modello.)\n");
+        return;
+    }
+    const std::string engine = aiAnswer(rec_);
+    const std::string explainUser =
+        "Scena da fotografare:\n" + scene + "\nImpostazioni calcolate dal motore di photoHelper:\n" + engine +
+        "\nSpiega in dettaglio: 1) perché queste impostazioni (diaframma, tempo, ISO, bilanciamento); 2) come "
+        "posizionare e regolare le luci; 3) due alternative con pro e contro; 4) i rischi principali (mosso, rumore, "
+        "profondità di campo, dominanti) e come evitarli.";
+    std::vector<Job> jobs;
+    if (m.isPhotoHelperModel()) {
+        // Prima le impostazioni nel formato dell'addestramento, poi la spiegazione in chat.
+        jobs.push_back({&m, "IMPOSTAZIONI (preset dettagliato)\n", aiChatPrompt(scene), 120, kAiAnswerEnd, true});
+        if (m.hasChatTemplate())
+            jobs.push_back({&m, "SPIEGAZIONE\n", m.chatPrompt(kDetailedSystem, explainUser), 700, kAiAnswerEnd, false});
+    } else if (m.hasChatTemplate()) {
+        const std::string sys = std::string(kDetailedSystem) +
+                                " Prima riga obbligatoria, esattamente nel formato: Diaframma f/N | Tempo 1/T | ISO I | "
+                                "Bianco K K. Poi la spiegazione.";
+        jobs.push_back({&m, "IMPOSTAZIONI E SPIEGAZIONE (preset dettagliato)\n",
+                        m.chatPrompt(sys, "Scena da fotografare:\n" + scene + "\nQuali impostazioni uso? Spiega il perché, "
+                                          "come regolare le luci, alternative e rischi."),
+                        800, "", true});
+    } else {
+        jobs.push_back({&m, "IMPOSTAZIONI (preset dettagliato)\n", aiChatPrompt(scene), 120, kAiAnswerEnd, true});
+    }
+    run(std::move(jobs));
 }
 
 void AssistantWindow::askQuestion() {
-    if (busy_ || !llm_.loaded()) return;
+    if (busy_) return;
+    LocalLlm& m = llm(preset_);
+    if (!m.loaded()) return;
     const std::string q = question_->value();
     if (q.empty()) return;
     std::string system =
-        "Sei l'assistente fotografico di photoHelper. Rispondi in italiano, in modo breve e pratico, a domande su "
-        "fotografia e video.";
+        "Sei l'assistente fotografico di photoHelper. Rispondi in italiano, in modo pratico, a domande su fotografia e video.";
+    if (preset_ == Fast) system += " Rispondi in poche righe.";
     if (rec_.valid)
         system += "\nScena attuale:\n" + aiScenePrompt(scene_, rec_) + "Impostazioni calcolate dal motore di photoHelper:\n" +
                   aiAnswer(rec_);
     buffer_->text("");
-    append("DOMANDA\n" + q + "\n\nRISPOSTA\n");
-    startGeneration(llm_.chatPrompt(system, q), 400, "", false);
+    append("DOMANDA\n" + q + "\n\n");
+    run({{&m, "RISPOSTA\n", m.chatPrompt(system, q), preset_ == Fast ? 250 : 700, kAiAnswerEnd, false}});
 }
 
-void AssistantWindow::startGeneration(const std::string& prompt, int maxTokens, const std::string& stop, bool settingsMode) {
+void AssistantWindow::run(std::vector<Job> jobs) {
     if (worker_.joinable()) worker_.join();
     stop_ = false;
     finished_ = false;
     pending_.clear();
-    answer_.clear();
+    settingsAnswer_.clear();
     error_.clear();
-    settingsMode_ = settingsMode;
-    streamed_.clear();
-    streamStart_ = buffer_->length();
+    lineStart_ = true;
+    hadSettingsJob_ = false;
+    for (const auto& j : jobs) hadSettingsJob_ = hadSettingsJob_ || j.settings;
     startTime_ = nowSeconds();
     setBusy(true, "Il modello sta scrivendo...");
-    worker_ = std::thread([this, prompt, maxTokens, stop] {
-        std::string out, err;
-        llm_.generate(prompt, maxTokens, stop, out, err, [this](const std::string& piece) {
+    worker_ = std::thread([this, jobs] {
+        for (const auto& job : jobs) {
+            if (stop_) break;
             {
                 std::lock_guard<std::mutex> lock(mutex_);
-                pending_ += piece;
+                pending_ += job.header;
             }
             Fl::awake(onAwake, this);
-            return !stop_.load();
-        });
+            // Il marcatore di fine ("<fine>") non va mostrato: ci si ferma al primo '<' della risposta.
+            // Per le risposte brevi (impostazioni) si taglia al primo '<'; per le spiegazioni si trattiene solo
+            // la parte finale che potrebbe essere l'inizio del marcatore, così il testo libero resta intatto.
+            std::string tail, out, err;
+            bool cut = false, wrote = false;
+            job.llm->generate(job.prompt, job.maxTokens, job.stop, out, err, [&](const std::string& piece) {
+                if (!cut) {
+                    std::string emit;
+                    if (job.stop.empty()) {
+                        emit = piece;
+                    } else if (job.settings) {
+                        emit = piece;
+                        const size_t lt = emit.find('<');
+                        if (lt != std::string::npos) emit.erase(lt), cut = true;
+                    } else {
+                        tail += piece;
+                        const size_t at = tail.find(job.stop);
+                        if (at != std::string::npos) {
+                            emit = tail.substr(0, at);
+                            tail.clear();
+                            cut = true;
+                        } else {
+                            size_t keep = 0;
+                            for (size_t k = std::min(tail.size(), job.stop.size() - 1); k > 0; --k)
+                                if (tail.compare(tail.size() - k, k, job.stop, 0, k) == 0) { keep = k; break; }
+                            emit = tail.substr(0, tail.size() - keep);
+                            tail.erase(0, tail.size() - keep);
+                        }
+                    }
+                    if (emit.find_first_not_of(" \t\r\n") != std::string::npos) wrote = true;
+                    std::lock_guard<std::mutex> lock(mutex_);
+                    pending_ += emit;
+                }
+                Fl::awake(onAwake, this);
+                return !stop_.load();
+            });
+            std::lock_guard<std::mutex> lock(mutex_);
+            if (!cut) {
+                pending_ += tail;
+                if (tail.find_first_not_of(" \t\r\n") != std::string::npos) wrote = true;
+            }
+            if (!wrote && err.empty() && !stop_)
+                pending_ += "(il modello non ha scritto nulla: per le spiegazioni serve un modello chat più grande)";
+            pending_ += "\n";
+            if (job.settings && settingsAnswer_.empty()) settingsAnswer_ = out;
+            if (!err.empty()) error_ = err;
+        }
         {
             std::lock_guard<std::mutex> lock(mutex_);
-            answer_ = out;
-            error_ = err;
             finished_ = true;
         }
         Fl::awake(onAwake, this);
@@ -307,39 +448,32 @@ void AssistantWindow::onAwake(void* data) {
             self->status_->copy_label(("Download non riuscito: " + self->downloadError_).c_str());
             self->updateModelInfo();
         } else {
-            self->loadModel((std::filesystem::path(miniModelDir()) / LocalLlm::miniModelFileName()).string(), false);
+            self->loadModel(Fast, (std::filesystem::path(miniModelDir()) / LocalLlm::miniModelFileName()).string(), false);
         }
     }
     if (!self->busy_) return;
-    // Il testo in streaming si mostra senza il marcatore finale e senza gli spazi iniziali delle righe.
+    // Testo in streaming, senza gli spazi a inizio riga (SentencePiece li mette davanti alle parole).
     if (!text.empty()) {
-        self->streamed_ += text;
-        std::string visible = self->streamed_;
-        const size_t mark = visible.find('<');
-        if (self->settingsMode_ && mark != std::string::npos) visible.erase(mark);
         std::string clean;
-        bool lineStart = true;
-        for (char c : visible) {
-            if (lineStart && c == ' ') continue;
+        for (char c : text) {
+            if (self->lineStart_ && c == ' ') continue;
             clean += c;
-            lineStart = c == '\n';
+            self->lineStart_ = c == '\n';
         }
-        self->buffer_->replace(self->streamStart_, self->buffer_->length(), clean.c_str());
-        self->output_->insert_position(self->buffer_->length());
-        self->output_->show_insert_position();
+        self->append(clean);
     }
     if (!finished) return;
     if (self->worker_.joinable()) self->worker_.join();
     const double secs = nowSeconds() - self->startTime_;
     std::string report;
     if (!self->error_.empty()) report += "\n[Errore: " + self->error_ + "]\n";
-    if (self->settingsMode_ && self->rec_.valid) {
+    if (self->hadSettingsJob_ && self->rec_.valid) {
         AiSettings s;
-        report += "\n\nMOTORE A REGOLE\n" + aiAnswer(self->rec_);
-        if (parseAiAnswer(self->answer_, s)) {
+        report += "\nMOTORE A REGOLE\n" + aiAnswer(self->rec_);
+        if (parseAiAnswer(self->settingsAnswer_, s)) {
             const double diff = evOf(s.aperture, s.shutterS, s.iso) - evOf(self->rec_.aperture, self->rec_.shutterS, self->rec_.iso);
-            char buf[200];
             const double shown = std::fabs(diff) < 0.05 ? 0.0 : -diff;
+            char buf[200];
             std::snprintf(buf, sizeof buf, "\nDifferenza di esposizione tra modello e motore: %+.1f EV (%s).\n", shown,
                           std::fabs(diff) <= 0.34 ? "in pratica uguale" : std::fabs(diff) <= 1.0 ? "piccola" : "da verificare");
             report += buf;
@@ -377,14 +511,18 @@ void AssistantWindow::downloadMini() {
 }
 
 void AssistantWindow::applyPrefs(const Preferences& p) {
-    modelPath_ = p.getString("assistente.modello", "");
+    modelPath_[Fast] = p.getString("assistente.modello_veloce", p.getString("assistente.modello", ""));
+    modelPath_[Detailed] = p.getString("assistente.modello_dettagliato", "");
+    setPreset(p.getInt("assistente.preset", 0) == 1 ? Detailed : Fast);
     const int W = p.getInt("assistente.larghezza", 0), H = p.getInt("assistente.altezza", 0);
-    if (W >= 560 && H >= 420) size(W, H);
+    if (W >= 580 && H >= 460) size(W, H);
     showPrompt_->value(p.getBool("assistente.mostra_scena", false) ? 1 : 0);
 }
 
 void AssistantWindow::storePrefs(Preferences& p) const {
-    if (!modelPath_.empty()) p.set("assistente.modello", modelPath_);
+    if (!modelPath_[Fast].empty()) p.set("assistente.modello_veloce", modelPath_[Fast]);
+    if (!modelPath_[Detailed].empty()) p.set("assistente.modello_dettagliato", modelPath_[Detailed]);
+    p.set("assistente.preset", preset_ == Detailed ? 1 : 0);
     p.set("assistente.larghezza", w());
     p.set("assistente.altezza", h());
     p.set("assistente.mostra_scena", showPrompt_->value() != 0);
