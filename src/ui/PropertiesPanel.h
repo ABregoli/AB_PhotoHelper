@@ -5,6 +5,7 @@
 #include "core/Scene.h"
 
 #include <FL/Fl_Browser.H>
+#include <FL/Fl_Button.H>
 #include <FL/Fl_Check_Button.H>
 #include <FL/Fl_Choice.H>
 #include <FL/Fl_Group.H>
@@ -64,6 +65,9 @@ private:
     static void cbFps(Fl_Widget*, void*);
     static void cbList(Fl_Widget*, void*);
     static void cbDelete(Fl_Widget*, void*);
+    static void cbShape(Fl_Widget*, void*);
+    static void cbObjSize(Fl_Widget*, void*);
+    static void cbObjColor(Fl_Widget*, void*);
 
     Scene& scene_;
     int elementId_ = 0;
@@ -76,6 +80,9 @@ private:
     Fl_Value_Slider* focal_ = nullptr;
     Fl_Choice* lens_ = nullptr;
     Fl_Browser* specs_ = nullptr;
+    Fl_Widget* objW_ = nullptr;  // campi dell'oggetto personalizzato
+    Fl_Widget* objD_ = nullptr;
+    Fl_Button* colorBtn_ = nullptr;
     Fl_Browser* list_ = nullptr;
     EquipmentPreview* preview_ = nullptr;
 };

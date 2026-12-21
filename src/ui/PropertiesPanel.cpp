@@ -12,7 +12,9 @@
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
 #include <FL/Fl_Button.H>
+#include <FL/Fl_Color_Chooser.H>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -106,6 +108,8 @@ void PropertiesPanel::rebuild() {
     posX_ = posY_ = nullptr;
     angle_ = focal_ = nullptr;
     lens_ = nullptr;
+    objW_ = objD_ = nullptr;
+    colorBtn_ = nullptr;
     specs_ = list_ = nullptr;
     preview_ = nullptr;
     scroll_->begin();
@@ -234,7 +238,7 @@ void PropertiesPanel::buildElement(SceneElement& e, int& yy, int fw) {
         power->callback(cbPower, this);
         auto* k = field<Fl_Value_Slider>(yy, x0, fw, "Temperatura colore (K)");
         k->type(FL_HOR_NICE_SLIDER);
-        k->range(2700, 7500);
+        k->range(2000, 8000);
         k->step(100);
         k->value(e.colorTempK);
         k->callback(cbKelvin, this);
@@ -287,6 +291,42 @@ void PropertiesPanel::buildElement(SceneElement& e, int& yy, int fw) {
         yy += kFieldH + 8;
     }
 
+    if (e.kind == ElementKind::MusicStand || e.kind == ElementKind::CustomObject) {
+        const bool custom = e.kind == ElementKind::CustomObject;
+        yy = addSection(custom ? "Oggetto personalizzato" : "Leggio", yy + 4, fw);
+        if (custom) {
+            auto* shape = field<Fl_Choice>(yy, x0, fw, "Forma");
+            shape->add("Parallelepipedo");
+            shape->add("Cilindro");
+            shape->value(e.shape == 1 ? 1 : 0);
+            shape->callback(cbShape, this);
+            const char* labels[] = {"Larghezza (m)", "Profondit\xC3\xA0 (m)"};
+            double* vals[] = {&e.objWidthM, &e.objDepthM};
+            for (int i = 0; i < 2; ++i) {
+                auto* v = field<Fl_Value_Input>(yy, x0, fw, labels[i]);
+                v->range(0.02, 20);
+                v->step(0.01);
+                v->value(*vals[i]);
+                v->callback(cbObjSize, this);
+                (i == 0 ? objW_ : objD_) = v;
+            }
+        }
+        auto* hgt = field<Fl_Value_Input>(yy, x0, fw, custom ? "Altezza (m)" : "Altezza del leggio (m)");
+        hgt->range(custom ? 0.02 : 0.6, custom ? 10 : 1.6);
+        hgt->step(0.01);
+        hgt->value(e.objHeightM);
+        hgt->callback(cbObjSize, this);
+        if (custom) {
+            colorBtn_ = new Fl_Button(x0, yy, fw, 26, "Colore dell'oggetto...");
+            colorBtn_->color(fl_rgb_color(static_cast<uchar>((e.objColor >> 16) & 255), static_cast<uchar>((e.objColor >> 8) & 255),
+                                          static_cast<uchar>(e.objColor & 255)));
+            const unsigned lum = ((e.objColor >> 16) & 255) * 3 + ((e.objColor >> 8) & 255) * 6 + (e.objColor & 255);
+            colorBtn_->labelcolor(lum > 1300 ? FL_BLACK : FL_WHITE);
+            colorBtn_->callback(cbObjColor, this);
+            yy += 34;
+        }
+    }
+
     yy = addSection("Caratteristiche", yy + 4, fw);
     specs_ = new Fl_Browser(x0, yy, fw, e.kind == ElementKind::ShootPoint ? 330 : 150);
     specs_->textsize(12);
@@ -313,9 +353,14 @@ void PropertiesPanel::fillCharacteristics(const SceneElement& e) {
     auto row = [&](const std::string& k, const std::string& v) { specs_->add((k + "\t" + v).c_str()); };
     row("Categoria", categoryLabel(info.category));
     row("Descrizione", info.description);
-    row("Ingombro", fmt("%.2f m", info.widthM) + " x " + fmt("%.2f m", info.depthM));
+    row("Ingombro", fmt("%.2f m", e.widthM()) + " x " + fmt("%.2f m", e.depthM()));
+    if (e.kind == ElementKind::MusicStand || e.kind == ElementKind::CustomObject) {
+        row("Altezza", fmt("%.2f m", e.objHeightM));
+        if (e.kind == ElementKind::CustomObject) row("Forma", e.shape == 1 ? "Cilindro" : "Parallelepipedo");
+    }
     if (info.emitsLight) {
-        row("Tipo di luce", info.isFlash ? "Flash (lampo)" : "Continua");
+        row("Tipo di luce", info.isFlash ? "Flash (lampo)" : info.commercial ? "Luce commerciale (continua)" : "Continua");
+        if (info.omnidirectional) row("Emissione", "In tutte le direzioni");
         if (info.isFlash)
             row("Numero guida", fmt("%.0f (ISO 100, m)", e.guideNumber));
         else
@@ -502,6 +547,37 @@ void PropertiesPanel::cbList(Fl_Widget* w, void* data) {
             if (self->onSelect) self->onSelect(pending);
         }, data);
     }
+}
+void PropertiesPanel::cbShape(Fl_Widget* w, void* data) {
+    if (auto* e = ELEM) {
+        e->shape = static_cast<Fl_Choice*>(w)->value();
+        SELF->fillCharacteristics(*e);
+    }
+    SELF->changed();
+}
+void PropertiesPanel::cbObjSize(Fl_Widget* w, void* data) {
+    if (auto* e = ELEM) {
+        const double v = static_cast<Fl_Valuator*>(w)->value();
+        if (w == SELF->objW_)
+            e->objWidthM = std::clamp(v, 0.02, 20.0);
+        else if (w == SELF->objD_)
+            e->objDepthM = std::clamp(v, 0.02, 20.0);
+        else
+            e->objHeightM = std::clamp(v, 0.02, 10.0);
+        SELF->changed();
+        SELF->fillCharacteristics(*e);
+    }
+}
+void PropertiesPanel::cbObjColor(Fl_Widget* w, void* data) {
+    auto* e = ELEM;
+    if (!e) return;
+    uchar r = (e->objColor >> 16) & 255, g = (e->objColor >> 8) & 255, b = e->objColor & 255;
+    if (!fl_color_chooser("Colore dell'oggetto", r, g, b)) return;
+    e->objColor = (static_cast<unsigned>(r) << 16) | (static_cast<unsigned>(g) << 8) | b;
+    w->color(fl_rgb_color(r, g, b));
+    w->labelcolor(r * 3 + g * 6 + b > 1300 ? FL_BLACK : FL_WHITE);
+    w->redraw();
+    SELF->changed();
 }
 void PropertiesPanel::cbDelete(Fl_Widget*, void* data) {
     Fl::add_timeout(0, [](void* d) {

@@ -80,6 +80,7 @@ private:
     Fl_Choice* zoom_;
     LinearShot linear_;      // ultimo rendering del sensore, riusato se cambia solo lo sviluppo
     bool linearDirty_ = true;
+    double renderSeconds_ = 0;  // durata dell'ultimo calcolo della scena
     Fl_Choice* aperture_;
     Fl_Choice* shutter_;
     Fl_Choice* iso_;

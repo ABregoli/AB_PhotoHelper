@@ -174,6 +174,64 @@ void drawKindIcon(ElementKind kind, int x, int y, int w, int h) {
             poly(b, {0.14, 0.3, 0.5, 0.48, 0.5, 0.9, 0.14, 0.72}, fl_rgb_color(110, 190, 130));
             poly(b, {0.86, 0.3, 0.5, 0.48, 0.5, 0.9, 0.86, 0.72}, fl_rgb_color(80, 160, 105));
             break;
+        case ElementKind::FluorescentTube:
+            rectF(b, 0.06, 0.3, 0.88, 0.2, kDark);
+            rectF(b, 0.1, 0.35, 0.8, 0.1, fl_rgb_color(230, 255, 236));
+            rectF(b, 0.06, 0.33, 0.04, 0.14, kMid);
+            rectF(b, 0.9, 0.33, 0.04, 0.14, kMid);
+            line(b, 0.2, 0.1, 0.2, 0.3, kMid);
+            line(b, 0.8, 0.1, 0.8, 0.3, kMid);
+            for (int i = 0; i < 5; ++i) line(b, 0.18 + i * 0.16, 0.58, 0.14 + i * 0.18, 0.78, fl_rgb_color(190, 235, 200));
+            break;
+        case ElementKind::IncandescentBulb:
+        case ElementKind::LedBulb: {
+            const bool inc = kind == ElementKind::IncandescentBulb;
+            line(b, 0.5, 0.0, 0.5, 0.12, kDark, 2);
+            circleF(b, 0.5, 0.5, 0.3, inc ? fl_rgb_color(255, 236, 170) : fl_rgb_color(250, 250, 246));
+            circleO(b, 0.5, 0.5, 0.3, kMid);
+            rectF(b, 0.4, 0.12, 0.2, 0.14, fl_rgb_color(170, 170, 160));
+            for (int i = 0; i < 3; ++i) line(b, 0.4, 0.15 + i * 0.04, 0.6, 0.17 + i * 0.04, kMid);
+            if (inc) {
+                line(b, 0.44, 0.28, 0.44, 0.48, kMid);
+                line(b, 0.56, 0.28, 0.56, 0.48, kMid);
+                poly(b, {0.42, 0.48, 0.47, 0.54, 0.5, 0.48, 0.53, 0.54, 0.58, 0.48, 0.58, 0.5, 0.53, 0.57, 0.5, 0.51, 0.47, 0.57, 0.42, 0.5},
+                     fl_rgb_color(255, 140, 30));
+            } else {
+                rectF(b, 0.42, 0.44, 0.16, 0.14, kLight);
+                for (int i = 0; i < 3; ++i) circleF(b, 0.45 + i * 0.05, 0.51, 0.018, kWarm);
+            }
+            break;
+        }
+        case ElementKind::LedStrip:
+            poly(b, {0.06, 0.62, 0.7, 0.2, 0.94, 0.36, 0.3, 0.78}, fl_rgb_color(235, 235, 238));
+            for (int i = 0; i < 7; ++i) {
+                const double t = (i + 0.5) / 7.0;
+                circleF(b, 0.18 + t * 0.64, 0.7 - t * 0.42, 0.035, kWarm);
+            }
+            break;
+        case ElementKind::MusicStand:
+            line(b, 0.5, 0.5, 0.5, 0.86, kDark, 2);
+            line(b, 0.5, 0.86, 0.3, 0.97, kDark, 2);
+            line(b, 0.5, 0.86, 0.7, 0.97, kDark, 2);
+            line(b, 0.5, 0.86, 0.5, 0.97, kDark, 2);
+            poly(b, {0.14, 0.08, 0.86, 0.08, 0.9, 0.52, 0.1, 0.52}, kDark);
+            poly(b, {0.2, 0.12, 0.48, 0.12, 0.49, 0.48, 0.17, 0.48}, FL_WHITE);
+            poly(b, {0.52, 0.12, 0.8, 0.12, 0.83, 0.48, 0.51, 0.48}, FL_WHITE);
+            for (int i = 0; i < 4; ++i) {
+                line(b, 0.22, 0.18 + i * 0.07, 0.46, 0.18 + i * 0.07, kMid);
+                line(b, 0.54, 0.18 + i * 0.07, 0.79, 0.18 + i * 0.07, kMid);
+            }
+            circleF(b, 0.3, 0.25, 0.025, kDark);
+            circleF(b, 0.62, 0.32, 0.025, kDark);
+            break;
+        case ElementKind::CustomObject:
+            poly(b, {0.5, 0.14, 0.86, 0.3, 0.5, 0.46, 0.14, 0.3}, fl_rgb_color(196, 176, 156));
+            poly(b, {0.14, 0.3, 0.5, 0.46, 0.5, 0.88, 0.14, 0.72}, fl_rgb_color(160, 140, 120));
+            poly(b, {0.86, 0.3, 0.5, 0.46, 0.5, 0.88, 0.86, 0.72}, fl_rgb_color(128, 110, 94));
+            circleF(b, 0.8, 0.8, 0.13, theme::accent());
+            line(b, 0.8, 0.72, 0.8, 0.88, FL_WHITE, 2);
+            line(b, 0.72, 0.8, 0.88, 0.8, FL_WHITE, 2);
+            break;
         case ElementKind::ShootPoint: {
             const auto& db = EquipmentDatabase::instance();
             drawCameraWithLens(db.cameras()[0], db.lenses()[db.lensesForCamera(0).front()], 18, x, y, w, h);

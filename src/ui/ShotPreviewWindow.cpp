@@ -26,6 +26,7 @@
 #include <FL/fl_draw.H>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -789,7 +790,9 @@ void ShotPreviewWindow::render() {
     if (linearDirty_ || linear_.width != W || linear_.height != H) {
         fl_cursor(FL_CURSOR_WAIT);
         Fl::flush();
+        const auto t0 = std::chrono::steady_clock::now();
         linear_ = renderLinear(scene_, st, W, H, ss);
+        renderSeconds_ = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
         linearDirty_ = false;
     }
     RenderedShot r = develop(linear_, st);
@@ -814,7 +817,8 @@ void ShotPreviewWindow::render() {
             t += buf;
         }
     }
-    std::snprintf(buf, sizeof buf, "Immagine %d × %d px.\n", W, H);
+    std::snprintf(buf, sizeof buf, "Immagine %d × %d px, calcolata in %.1f s su %s.\n", W, H, renderSeconds_,
+                  linear_.backend.c_str());
     t += buf;
     std::snprintf(buf, sizeof buf, "\nAlte luci bruciate: JPEG %.1f%%, RAW %.1f%%\n", r.clippedJpegPct, r.clippedRawPct);
     t += buf;

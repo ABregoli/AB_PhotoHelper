@@ -39,12 +39,26 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
 - **Mappa della luce** (menu *Visualizza*, Ctrl+L): EV su tutto il piano, calcolato pixel per pixel.
 - **Elaborazione su GPU** (menu *Elaborazione*): Automatica, Solo CPU o GPU (OpenCL). OpenCL viene
   caricato a runtime dai driver della scheda video: se manca, l'app usa la CPU senza errori.
-  CPU e GPU eseguono lo stesso codice (`src/ai/ComputeKernels.cl.h`).
+  CPU e GPU eseguono lo stesso codice (`src/ai/ComputeKernels.cl.h`). Sulla GPU gira anche il ray
+  tracing dell'**anteprima dello scatto** (`src/ai/ShotKernel.cl`: geometria, manichini, ombre e luci,
+  un pixel per thread della scheda video); sfocato, mosso e rumore restano sulla CPU, in parallelo.
+  In *Automatica* l'anteprima usa la GPU se è una vera scheda video, in *GPU (OpenCL)* sempre; sotto
+  l'immagine è indicato dove è stata calcolata e in quanto tempo.
 - **Libreria modificabile**: nel catalogo si aggiungono, duplicano, modificano ed eliminano fotocamere e
   obiettivi con una scheda dei parametri (sensore, ISO, stabilizzazione, tempi, focale, apertura,
   prezzo...) e una foto personalizzata (PNG, JPEG, BMP, GIF). Le modifiche sono salvate in
   `library.txt` nella cartella utente (`%APPDATA%\photoHelper` su Windows, `~/.config/photoHelper` su
   Linux) e le voci di serie modificate si possono ripristinare.
+- **Luci commerciali**: neon / tubo fluorescente (4000 K, con la tipica dominante verde), lampadina a
+  incandescenza (2700 K), lampadina LED (3000 K) e striscia LED. Le lampadine nude illuminano in tutte le
+  direzioni; temperatura colore regolabile da 2000 a 8000 K. I valori di luce sono quelli realistici
+  di una lampada di casa (molto più bassi di una luce fotografica). Il motore avvisa dello
+  **sfarfallio** di neon e LED con tempi più rapidi di 1/100 s, della dominante verde dei neon e della
+  resa cromatica (CRI) inferiore.
+- **Oggetti di scena** (categoria nell'elenco): **leggio per spartiti** (altezza regolabile, con
+  spartito) e **oggetto personalizzato** (parallelepipedo o cilindro, larghezza, profondità, altezza e
+  colore scelti nel pannello Caratteristiche). Compaiono sul piano, nell'anteprima 3D e nel file della
+  scena.
 - **Ambienti** (menu *File → Nuova scena da ambiente* o pannello Caratteristiche): studio, campo al sole
   e al tramonto, bosco, spiaggia, chiesa, interno casa di giorno e di sera, cantina, ufficio, palestra,
   teatro, concerto, matrimonio, città di notte. Ogni ambiente imposta luce ambiente e temperatura colore
@@ -67,7 +81,7 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   le modifiche all'attrezzatura (potenza o distanza della luce principale, riflettori, diffusori,
   bilanciamento del bianco). *Applica le modifiche alla scena* aggiorna il piano; *Simula con le
   impostazioni della foto* rifà l'anteprima con diaframma, tempo e ISO letti dagli EXIF.
-- **Salvataggio/apertura** delle scene (`.phs`, Ctrl+S / Ctrl+Maiusc+S). Il titolo della finestra mostra `*`
+- **Salvataggio/apertura** delle scene (`.phs`, Ctrl+S / Ctrl+Maiusc+S, oppure `photoHelper scena.phs`). Il titolo della finestra mostra `*`
   se ci sono modifiche non salvate e, prima di chiudere o di sostituire la scena, photoHelper chiede se
   salvarle (Salva / Non salvare / Annulla).
 - **Preferenze ricordate** tra un avvio e l'altro: posizione e dimensione della finestra, pannelli

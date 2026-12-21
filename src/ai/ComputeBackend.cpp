@@ -1,7 +1,8 @@
 #include "ComputeBackend.h"
 
 #include "ComputeKernels.cl.h"
-#include "KernelSource.h"  // generato da CMake: const char* kKernelSource
+#include "KernelSource.h"      // generato da CMake: const char* kKernelSource
+#include "ShotKernelSource.h"  // generato da CMake: const unsigned char kShotKernelSource[]
 
 #include <algorithm>
 #include <cstdint>
@@ -127,6 +128,8 @@ struct ComputeBackend::Impl {
     cl_program program = nullptr;
     cl_kernel kCandidates = nullptr;
     cl_kernel kLightMap = nullptr;
+    cl_program shotProgram = nullptr;
+    cl_kernel kShot = nullptr;
     cl_device_id device = nullptr;
 };
 
@@ -140,6 +143,8 @@ ComputeBackend::~ComputeBackend() {
     const Api& a = impl_->api;
     if (impl_->kCandidates) a.ReleaseKernel(impl_->kCandidates);
     if (impl_->kLightMap) a.ReleaseKernel(impl_->kLightMap);
+    if (impl_->kShot) a.ReleaseKernel(impl_->kShot);
+    if (impl_->shotProgram) a.ReleaseProgram(impl_->shotProgram);
     if (impl_->program) a.ReleaseProgram(impl_->program);
     if (impl_->queue) a.ReleaseCommandQueue(impl_->queue);
     if (impl_->ctx) a.ReleaseContext(impl_->ctx);
@@ -147,6 +152,7 @@ ComputeBackend::~ComputeBackend() {
 }
 
 bool ComputeBackend::gpuAvailable() {
+    std::lock_guard<std::mutex> lock(mutex_);
     if (!initTried_) {
         initTried_ = true;
         ready_ = initOpenCl();
@@ -272,6 +278,7 @@ void ComputeBackend::evaluateCandidates(const std::vector<double>& params, const
 
 bool ComputeBackend::gpuEvaluate(const std::vector<double>& params, const std::vector<double>& cand,
                                  std::vector<double>& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
     const Api& a = impl_->api;
     const int count = static_cast<int>(cand.size() / 5);
     if (count == 0) return true;
@@ -328,6 +335,7 @@ void ComputeBackend::lightMap(const std::vector<double>& lights, double ambientL
 
 bool ComputeBackend::gpuLightMap(const std::vector<double>& lights, double ambientLux, double originX,
                                  double originY, double metersPerPixel, int width, int height, std::vector<float>& out) {
+    std::lock_guard<std::mutex> lock(mutex_);
     const Api& a = impl_->api;
     std::vector<float> l(lights.begin(), lights.end());
     if (l.empty()) l.assign(L_STRIDE, 0.0f);
@@ -352,6 +360,104 @@ bool ComputeBackend::gpuLightMap(const std::vector<double>& lights, double ambie
     if (a.EnqueueNDRangeKernel(impl_->queue, k, 2, nullptr, global, nullptr, 0, nullptr, nullptr) != CL_SUCCESS) return false;
     return a.EnqueueReadBuffer(impl_->queue, bo.mem, CL_TRUE, 0, out.size() * 4, out.data(), 0, nullptr, nullptr) ==
            CL_SUCCESS;
+}
+
+// ------------------------------------------------------------------ anteprima dello scatto
+
+bool ComputeBackend::wantsGpuForShot() {
+    switch (mode_) {
+        case Mode::Cpu: return false;
+        case Mode::Gpu: return gpuAvailable();
+        case Mode::Auto: return gpuAvailable() && realGpu_;
+    }
+    return false;
+}
+
+// Il kernel dell'anteprima è un programma a parte, compilato alla prima anteprima: non rallenta
+// l'avvio e, se il driver non lo compila, gli altri calcoli restano sulla GPU.
+bool ComputeBackend::initShotKernel() {
+    if (shotTried_) return shotReady_;
+    shotTried_ = true;
+    const Api& a = impl_->api;
+    const char* src = reinterpret_cast<const char*>(kShotKernelSource);
+    cl_int err = 0;
+    impl_->shotProgram = a.CreateProgramWithSource(impl_->ctx, 1, &src, nullptr, &err);
+    if (err != CL_SUCCESS ||
+        a.BuildProgram(impl_->shotProgram, 1, &impl_->device, "-cl-fast-relaxed-math", nullptr, nullptr) != CL_SUCCESS) {
+        char log[2048] = {0};
+        if (impl_->shotProgram)
+            a.GetProgramBuildInfo(impl_->shotProgram, impl_->device, CL_PROGRAM_BUILD_LOG, sizeof log - 1, log, nullptr);
+        error_ = std::string("compilazione del kernel dell'anteprima fallita: ") + log;
+        return false;
+    }
+    impl_->kShot = a.CreateKernel(impl_->shotProgram, "render_shot", &err);
+    if (err != CL_SUCCESS) {
+        error_ = "kernel render_shot mancante";
+        return false;
+    }
+    shotReady_ = true;
+    return true;
+}
+
+bool ComputeBackend::renderShot(const ShotJob& job, std::vector<float>& lin, std::vector<float>& depth,
+                                std::vector<uint8_t>& mask) {
+    if (!wantsGpuForShot()) return false;
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (!initShotKernel()) return false;
+    const Api& a = impl_->api;
+    const int W = job.width, H = job.height;
+    if (W <= 0 || H <= 0) return false;
+    const size_t pixels = static_cast<size_t>(W) * H;
+    // I buffer vuoti non sono ammessi: almeno un elemento fittizio.
+    auto nonEmpty = [](const std::vector<float>& v) { return v.empty() ? std::vector<float>(32, 0.0f) : v; };
+    const std::vector<float> P = nonEmpty(job.params), geo = nonEmpty(job.geo), fprim = nonEmpty(job.figurePrims),
+                             figs = nonEmpty(job.figures), lights = nonEmpty(job.lights);
+    cl_int err = 0;
+    auto input = [&](const std::vector<float>& v) {
+        return a.CreateBuffer(impl_->ctx, CL_MEM_READ_ONLY | CL_MEM_COPY_HOST_PTR, v.size() * 4,
+                              const_cast<float*>(v.data()), &err);
+    };
+    MemGuard bP{&a, input(P)}, bGeo{&a, input(geo)}, bPrim{&a, input(fprim)}, bFig{&a, input(figs)}, bLight{&a, input(lights)};
+    MemGuard bLin{&a, a.CreateBuffer(impl_->ctx, CL_MEM_WRITE_ONLY, pixels * 3 * 4, nullptr, &err)};
+    MemGuard bDepth{&a, a.CreateBuffer(impl_->ctx, CL_MEM_WRITE_ONLY, pixels * 4, nullptr, &err)};
+    MemGuard bMask{&a, a.CreateBuffer(impl_->ctx, CL_MEM_WRITE_ONLY, pixels, nullptr, &err)};
+    if (!bP.mem || !bGeo.mem || !bPrim.mem || !bFig.mem || !bLight.mem || !bLin.mem || !bDepth.mem || !bMask.mem) return false;
+    cl_kernel k = impl_->kShot;
+    int arg = 0;
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bP.mem);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bGeo.mem);
+    a.SetKernelArg(k, arg++, sizeof(int), &job.geoCount);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bPrim.mem);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bFig.mem);
+    a.SetKernelArg(k, arg++, sizeof(int), &job.figureCount);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bLight.mem);
+    a.SetKernelArg(k, arg++, sizeof(int), &job.lightCount);
+    a.SetKernelArg(k, arg++, sizeof(int), &W);
+    a.SetKernelArg(k, arg++, sizeof(int), &H);
+    a.SetKernelArg(k, arg++, sizeof(int), &job.supersample);
+    const cl_uint rowArg = static_cast<cl_uint>(arg++);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bLin.mem);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bDepth.mem);
+    a.SetKernelArg(k, arg++, sizeof(cl_mem), &bMask.mem);
+    // A fasce di righe: ogni lancio resta breve e il driver (watchdog di Windows) non lo interrompe.
+    const int ss2 = std::max(1, job.supersample * job.supersample);
+    const int band = std::max(8, static_cast<int>(400000 / (static_cast<size_t>(W) * ss2)));
+    for (int row = 0; row < H; row += band) {
+        const int rows = std::min(band, H - row);
+        a.SetKernelArg(k, rowArg, sizeof(int), &row);
+        const size_t global[2] = {static_cast<size_t>(W), static_cast<size_t>(rows)};
+        if (a.EnqueueNDRangeKernel(impl_->queue, k, 2, nullptr, global, nullptr, 0, nullptr, nullptr) != CL_SUCCESS) return false;
+        if (a.Finish(impl_->queue) != CL_SUCCESS) return false;
+    }
+    lin.resize(pixels * 3);
+    depth.resize(pixels);
+    mask.resize(pixels);
+    if (a.EnqueueReadBuffer(impl_->queue, bLin.mem, CL_TRUE, 0, lin.size() * 4, lin.data(), 0, nullptr, nullptr) != CL_SUCCESS ||
+        a.EnqueueReadBuffer(impl_->queue, bDepth.mem, CL_TRUE, 0, depth.size() * 4, depth.data(), 0, nullptr, nullptr) != CL_SUCCESS ||
+        a.EnqueueReadBuffer(impl_->queue, bMask.mem, CL_TRUE, 0, mask.size(), mask.data(), 0, nullptr, nullptr) != CL_SUCCESS)
+        return false;
+    lastUsed_ = "GPU: " + deviceName_;
+    return true;
 }
 
 }  // namespace ph

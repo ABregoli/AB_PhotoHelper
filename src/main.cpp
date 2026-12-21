@@ -21,7 +21,7 @@ int main(int argc, char** argv) {
     Fl::visible_focus(0);
     ph::Updater::cleanupPreviousUpdate();
 
-    // "photoHelper foto.jpg" (o un RAW) apre direttamente l'analisi della foto; "--anteprima"
+    // "photoHelper foto.jpg" (o un RAW) apre direttamente l'analisi della foto, "photoHelper scena.phs" apre la scena; "--anteprima"
     // apre l'anteprima dello scatto. Gli altri argomenti vanno a FLTK.
     std::vector<char*> fltkArgs{argv[0]};
     std::string photo;
@@ -39,7 +39,12 @@ int main(int argc, char** argv) {
     win.markSaved();  // la scena di esempio iniziale non conta come modifica
     win.loadPreferences();
     win.show(static_cast<int>(fltkArgs.size()) - 1, fltkArgs.data());
-    if (!photo.empty()) win.openPhoto(photo);
+    const bool sceneFile = photo.size() > 4 && (photo.compare(photo.size() - 4, 4, ".phs") == 0 ||
+                                                 photo.compare(photo.size() - 4, 4, ".PHS") == 0);
+    if (sceneFile) {
+        win.openScene(photo);
+        if (preview) win.openPreviewWindow();
+    } else if (!photo.empty()) win.openPhoto(photo);
     else if (preview) win.openPreviewWindow();
 
     // Controllo silenzioso degli aggiornamenti qualche secondo dopo l'avvio.

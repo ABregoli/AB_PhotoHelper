@@ -483,6 +483,20 @@ void MainWindow::closeCb(Fl_Widget*, void* data) {
     static_cast<MainWindow*>(data)->requestClose();
 }
 
+bool MainWindow::openScene(const std::string& path) {
+    if (!scene_.load(path)) {
+        fl_alert("Il file non è una scena photoHelper valida:\n%s", path.c_str());
+        return false;
+    }
+    currentPath_ = path;
+    canvas_->select(0);
+    properties_->showElement(0);
+    canvas_->redraw();
+    recompute();
+    markSaved();
+    return true;
+}
+
 void MainWindow::openPhoto(const std::string& path) {
     openPreview(1);
     preview_->loadPhoto(path);
@@ -593,17 +607,7 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
             fc.type(Fl_Native_File_Chooser::BROWSE_FILE);
             fc.filter("Scene photoHelper\t*.phs");
             if (fc.show() != 0) break;
-            const std::string path = fc.filename();
-            if (!self->scene_.load(path)) {
-                fl_alert("Il file non è una scena photoHelper valida:\n%s", path.c_str());
-            } else {
-                self->currentPath_ = path;
-                self->canvas_->select(0);
-                self->properties_->showElement(0);
-                self->canvas_->redraw();
-                self->recompute();
-                self->markSaved();
-            }
+            self->openScene(fc.filename());
             break;
         }
         case ActExample:

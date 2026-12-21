@@ -14,6 +14,11 @@ enum class ElementKind {
     Flash,
     RingLight,
     Window,
+    // Luci commerciali (illuminazione di ambienti)
+    FluorescentTube,
+    IncandescentBulb,
+    LedBulb,
+    LedStrip,
     // Schermi e modificatori
     Monitor,
     Diffuser,
@@ -26,12 +31,15 @@ enum class ElementKind {
     Person,
     Group,
     Product,
+    // Oggetti di scena
+    MusicStand,
+    CustomObject,
     // Punto di scatto
     ShootPoint,
     Count
 };
 
-enum class ElementCategory { Light, Screen, Backdrop, Subject, Camera };
+enum class ElementCategory { Light, Screen, Backdrop, Subject, Camera, Prop };
 
 struct ElementKindInfo {
     ElementKind kind;
@@ -46,6 +54,8 @@ struct ElementKindInfo {
     int colorTempK;
     double widthM;           // ingombro sul piano
     double depthM;
+    bool omnidirectional = false;  // lampadine nude: emettono in tutte le direzioni
+    bool commercial = false;       // luce d'ambiente commerciale (CRI basso, possibile sfarfallio)
 };
 
 const ElementKindInfo& kindInfo(ElementKind k);
@@ -74,8 +84,20 @@ struct SceneElement {
     int lensIndex = 0;
     double focalMm = 50;
     bool tripod = false;
+    // Oggetti di scena (oggetto personalizzabile; il leggio usa solo l'altezza)
+    int shape = 0;              // 0 = parallelepipedo, 1 = cilindro
+    double objWidthM = 0.6, objDepthM = 0.4, objHeightM = 0.8;
+    unsigned objColor = 0x8C7A6A;  // RGB
 
     const ElementKindInfo& info() const { return kindInfo(kind); }
+    // Ingombro reale sul piano (per l'oggetto personalizzabile dipende dalle misure scelte).
+    double widthM() const { return kind == ElementKind::CustomObject ? objWidthM : info().widthM; }
+    double depthM() const { return kind == ElementKind::CustomObject ? objDepthM : info().depthM; }
+    // Quanto della luce arriva in una direzione: f = coseno tra asse della luce e direzione.
+    double directionFactor(double f) const {
+        if (info().omnidirectional) return 1.0;
+        return f > 0 ? 0.25 + 0.75 * f : 0.03;
+    }
 };
 
 enum class ShootGoal { Portrait, Product, Landscape, Sport, Event, Night, Video };

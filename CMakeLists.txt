@@ -27,6 +27,15 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/KernelSource.h.tmp
 configure_file(${CMAKE_CURRENT_BINARY_DIR}/generated/KernelSource.h.tmp
                ${CMAKE_CURRENT_BINARY_DIR}/generated/KernelSource.h COPYONLY)
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/ai/ComputeKernels.cl.h)
+# Kernel dell'anteprima dello scatto: incorporato come array di byte (MSVC limita la lunghezza
+# delle stringhe letterali, non quella degli array).
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/src/ai/ShotKernel.cl PH_SHOT_KERNEL_HEX HEX)
+string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," PH_SHOT_KERNEL_BYTES "${PH_SHOT_KERNEL_HEX}")
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/ShotKernelSource.h.tmp
+  "// Generato da CMake a partire da src/ai/ShotKernel.cl: non modificare.\n#pragma once\nstatic const unsigned char kShotKernelSource[] = {${PH_SHOT_KERNEL_BYTES} 0};\n")
+configure_file(${CMAKE_CURRENT_BINARY_DIR}/generated/ShotKernelSource.h.tmp
+               ${CMAKE_CURRENT_BINARY_DIR}/generated/ShotKernelSource.h COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/ai/ShotKernel.cl)
 
 add_library(photohelper_core STATIC
   src/core/Equipment.cpp

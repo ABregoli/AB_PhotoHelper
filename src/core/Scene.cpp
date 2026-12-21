@@ -17,6 +17,10 @@ const ElementKindInfo kKinds[] = {
     {ElementKind::Flash, ElementCategory::Light, "flash", "Flash / Speedlight", "Flash a slitta o da studio", true, true, 0, 45, 5500, 0.20, 0.20},
     {ElementKind::RingLight, ElementCategory::Light, "ringlight", "Ring light", "Anello LED 18\"", true, false, 1500, 0, 5000, 0.45, 0.10},
     {ElementKind::Window, ElementCategory::Light, "window", "Finestra", "Luce naturale da finestra", true, false, 2000, 0, 6000, 1.20, 0.15},
+    {ElementKind::FluorescentTube, ElementCategory::Light, "neon", "Neon / tubo fluorescente", "Plafoniera a tubo T8 36 W, luce fredda", true, false, 420, 0, 4000, 1.20, 0.10, false, true},
+    {ElementKind::IncandescentBulb, ElementCategory::Light, "incandescenza", "Lampadina a incandescenza", "Lampadina 60 W nuda, luce calda", true, false, 55, 0, 2700, 0.12, 0.12, true, true},
+    {ElementKind::LedBulb, ElementCategory::Light, "lampadina_led", "Lampadina LED", "Lampadina LED E27 9 W (806 lm)", true, false, 65, 0, 3000, 0.12, 0.12, true, true},
+    {ElementKind::LedStrip, ElementCategory::Light, "striscia_led", "Striscia LED", "Striscia LED 1 m, 14 W/m", true, false, 160, 0, 4000, 1.00, 0.05, false, true},
     {ElementKind::Monitor, ElementCategory::Screen, "monitor", "Schermo / Monitor", "Schermo emissivo (monitor, LED wall)", true, false, 120, 0, 6500, 0.70, 0.10},
     {ElementKind::Diffuser, ElementCategory::Screen, "diffuser", "Pannello diffusore", "Telo diffusore per ammorbidire la luce", false, false, 0, 0, 0, 1.00, 0.05},
     {ElementKind::Reflector, ElementCategory::Screen, "reflector", "Pannello riflettente", "Pannello bianco/argento per schiarire le ombre", false, false, 0, 0, 0, 0.80, 0.05},
@@ -26,9 +30,13 @@ const ElementKindInfo kKinds[] = {
     {ElementKind::Person, ElementCategory::Subject, "person", "Persona", "Soggetto ritratto", false, false, 0, 0, 0, 0.50, 0.30},
     {ElementKind::Group, ElementCategory::Subject, "group", "Gruppo", "Gruppo di persone", false, false, 0, 0, 0, 2.00, 1.00},
     {ElementKind::Product, ElementCategory::Subject, "product", "Prodotto", "Oggetto da still life", false, false, 0, 0, 0, 0.30, 0.20},
+    {ElementKind::MusicStand, ElementCategory::Prop, "leggio", "Leggio per spartiti", "Leggio musicale regolabile in altezza", false, false, 0, 0, 0, 0.50, 0.40},
+    {ElementKind::CustomObject, ElementCategory::Prop, "oggetto", "Oggetto personalizzato", "Forma, misure e colore a scelta", false, false, 0, 0, 0, 0.60, 0.40},
     {ElementKind::ShootPoint, ElementCategory::Camera, "shootpoint", "Punto di scatto", "Fotocamera + obiettivo", false, false, 0, 0, 0, 0.30, 0.20},
 };
 }  // namespace
+
+static_assert(sizeof(kKinds) / sizeof(kKinds[0]) == static_cast<size_t>(ElementKind::Count), "tabella dei tipi incompleta");
 
 const ElementKindInfo& kindInfo(ElementKind k) { return kKinds[static_cast<int>(k)]; }
 
@@ -45,6 +53,7 @@ const char* categoryLabel(ElementCategory c) {
         case ElementCategory::Backdrop: return "Fondali";
         case ElementCategory::Subject: return "Soggetti";
         case ElementCategory::Camera: return "Fotocamera";
+        case ElementCategory::Prop: return "Oggetti di scena";
     }
     return "";
 }
@@ -127,6 +136,7 @@ SceneElement& Scene::add(ElementKind kind, double x, double y) {
     e.guideNumber = info.guideNumber;
     if (kind == ElementKind::Group) e.subjectDepthM = 1.0;
     if (kind == ElementKind::Product) e.subjectDepthM = 0.15;
+    if (kind == ElementKind::MusicStand) e.objHeightM = 1.1;
     if (kind == ElementKind::ShootPoint) {
         const auto& db = EquipmentDatabase::instance();
         e.cameraIndex = 0;
@@ -192,7 +202,8 @@ std::string Scene::toText() const {
         out << "element\t" << e.info().id << '\t' << e.name << '\t' << e.x << '\t' << e.y << '\t'
             << e.angleDeg << '\t' << e.powerPct << '\t' << e.colorTempK << '\t' << e.outputLux1m << '\t'
             << e.guideNumber << '\t' << e.subjectDepthM << '\t' << static_cast<int>(e.motion) << '\t'
-            << cam << '\t' << lens << '\t' << e.focalMm << '\t' << (e.tripod ? 1 : 0) << '\n';
+            << cam << '\t' << lens << '\t' << e.focalMm << '\t' << (e.tripod ? 1 : 0) << '\t' << e.shape << '\t'
+            << e.objWidthM << '\t' << e.objDepthM << '\t' << e.objHeightM << '\t' << e.objColor << '\n';
     }
     for (double g : guidesX) out << "guida\tx\t" << g << '\n';
     for (double g : guidesY) out << "guida\ty\t" << g << '\n';
@@ -251,6 +262,13 @@ bool Scene::load(const std::string& path) {
                     if (li >= 0 && db.lenses()[li].mount == db.cameras()[e.cameraIndex].mount) e.lensIndex = li;
                     e.focalMm = std::stod(p[14]);
                     e.tripod = p[15] == "1";
+                }
+                if (p.size() >= 21) {  // oggetti di scena (dalla versione con oggetti personalizzati)
+                    e.shape = std::stoi(p[16]);
+                    e.objWidthM = std::stod(p[17]);
+                    e.objDepthM = std::stod(p[18]);
+                    e.objHeightM = std::stod(p[19]);
+                    e.objColor = static_cast<unsigned>(std::stoul(p[20]));
                 }
             }
         }

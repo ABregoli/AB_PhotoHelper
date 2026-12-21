@@ -46,6 +46,7 @@ struct LinearShot {
     std::vector<float> lin;    // RGB lineare, 0.18 = grigio medio
     std::vector<float> noise;  // rumore del sensore per ogni campione
     std::vector<std::string> notes;
+    std::string backend;       // dove è stata calcolata la scena: "GPU: <scheda>" o "CPU (n thread)"
 };
 
 // supersample: campioni per lato di ogni pixel (1..4) per bordi senza scalettature.

@@ -578,7 +578,7 @@ PhotoAnalysis analyzePhoto(const uint8_t* rgb, int W, int H, const ExifInfo& exi
         const double f = ((subject->x - e.x) * std::cos(ang) + (subject->y - e.y) * std::sin(ang)) / d;
         const double p = std::clamp(e.powerPct, 1.0, 100.0) / 100.0;
         const double lux = (info.isFlash ? e.guideNumber * e.guideNumber * 2.5 * 125 : e.outputLux1m) * p *
-                           (f > 0 ? 0.25 + 0.75 * f : 0.03) / (d * d);
+                           e.directionFactor(f) / (d * d);
         if (lux > keyLux) keyLux = lux, key = &e;
     }
     const double evLight = a.exposureCorrectionEv;

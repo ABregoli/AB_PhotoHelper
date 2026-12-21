@@ -5,6 +5,8 @@
 // l'eseguibile non dipende da OpenCL e, se il driver non c'è o fallisce, si torna alla CPU.
 // Le funzioni di calcolo sono le stesse per CPU e GPU (ComputeKernels.cl.h).
 
+#include <cstdint>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -34,6 +36,16 @@ public:
     void lightMap(const std::vector<double>& lights, double ambientLux, double originX, double originY,
                   double metersPerPixel, int width, int height, std::vector<float>& out);
 
+    // Anteprima dello scatto (kernel render_shot di ShotKernel.cl). I dati sono già impacchettati da
+    // ShotRender; restituisce false se la GPU non è usabile o il calcolo fallisce (si torna alla CPU).
+    struct ShotJob {
+        std::vector<float> params, geo, figurePrims, figures, lights;
+        int geoCount = 0, figureCount = 0, lightCount = 0;
+        int width = 0, height = 0, supersample = 1;
+    };
+    bool wantsGpuForShot();  // modalità GPU, oppure automatica con una GPU vera
+    bool renderShot(const ShotJob& job, std::vector<float>& lin, std::vector<float>& depth, std::vector<uint8_t>& mask);
+
     ~ComputeBackend();
 
 private:
@@ -44,6 +56,11 @@ private:
     bool gpuLightMap(const std::vector<double>& lights, double ambientLux, double originX, double originY,
                      double metersPerPixel, int width, int height, std::vector<float>& out);
 
+    bool initShotKernel();
+
+    std::mutex mutex_;  // le code e i kernel OpenCL non vanno usati da due thread insieme
+    bool shotTried_ = false;
+    bool shotReady_ = false;
     Mode mode_ = Mode::Auto;
     bool initTried_ = false;
     bool ready_ = false;

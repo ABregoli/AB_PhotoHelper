@@ -26,6 +26,7 @@ Fl_Color swatch(ElementKind k) {
         case ElementCategory::Backdrop: return k == ElementKind::GreenScreen ? fl_rgb_color(60, 190, 80) : fl_rgb_color(120, 150, 200);
         case ElementCategory::Subject: return fl_rgb_color(110, 190, 130);
         case ElementCategory::Camera: return fl_rgb_color(70, 80, 100);
+        case ElementCategory::Prop: return fl_rgb_color(170, 140, 110);
     }
     return FL_GRAY;
 }
@@ -33,7 +34,7 @@ Fl_Color swatch(ElementKind k) {
 
 PaletteList::PaletteList(int X, int Y, int W) : Fl_Widget(X, Y, W, 10) {
     const ElementCategory cats[] = {ElementCategory::Camera, ElementCategory::Subject, ElementCategory::Light,
-                                    ElementCategory::Screen, ElementCategory::Backdrop};
+                                    ElementCategory::Screen, ElementCategory::Backdrop, ElementCategory::Prop};
     for (auto c : cats) {
         rows_.push_back({true, c, ElementKind::Count});
         for (int k = 0; k < static_cast<int>(ElementKind::Count); ++k) {

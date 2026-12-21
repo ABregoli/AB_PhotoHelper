@@ -112,7 +112,8 @@ PH_INLINE PH_REAL ph_point_lux(PH_CONST PH_REAL* lights, int count, PH_REAL px, 
         PH_REAL d = sqrt(dx * dx + dy * dy);
         const PH_REAL f = d > R(1e-6) ? (cos(l[2]) * dx + sin(l[2]) * dy) / d : R(1.0);
         if (d < R(0.3)) d = R(0.3);
-        const PH_REAL dir = f > R(0.0) ? R(0.25) + R(0.75) * f : R(0.03);
+        /* l[4] > 0.5: lampadina nuda, emette in tutte le direzioni */
+        const PH_REAL dir = l[4] > R(0.5) ? R(1.0) : (f > R(0.0) ? R(0.25) + R(0.75) * f : R(0.03));
         total += l[3] * dir / (d * d);
     }
     return total;

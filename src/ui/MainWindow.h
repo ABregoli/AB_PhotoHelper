@@ -33,6 +33,7 @@ public:
     // Apre l'anteprima dello scatto, o l'analisi di una foto già caricata.
     void openPreviewWindow() { openPreview(0); }
     void openPhoto(const std::string& path);
+    bool openScene(const std::string& path);  // carica una scena .phs
     // La scena attuale diventa quella "salvata" (nessuna modifica in sospeso).
     void markSaved();
     // Chiede se salvare le modifiche; false se l'utente annulla. what: "chiudere", "aprire un'altra scena"...

@@ -108,7 +108,7 @@ int SceneCanvas::hitTest(int px, int py) const {
     int hit = 0;
     double bestD = 1e9;
     for (const auto& e : scene_.elements()) {
-        const double r = std::max(0.22, std::max(e.info().widthM, e.info().depthM) / 2);
+        const double r = std::max(0.22, std::max(e.widthM(), e.depthM()) / 2);
         const double d = std::hypot(sx - e.x, sy - e.y);
         if (d <= r && d < bestD) {
             bestD = d;
@@ -423,9 +423,13 @@ void SceneCanvas::drawBeam(const SceneElement& e) {
         case ElementKind::LedPanel: spread = 0.5; break;
         case ElementKind::Monitor: spread = 0.7; break;
         case ElementKind::Window: spread = 1.1; break;
+        case ElementKind::FluorescentTube: spread = 1.4; break;
+        case ElementKind::LedStrip: spread = 1.2; break;
         default: break;
     }
-    const double reach = (1.2 + 2.6 * e.powerPct / 100.0) * scale_;
+    if (e.info().omnidirectional) spread = kPi;  // lampadina nuda: tutto intorno
+    // Le luci commerciali sono molto più deboli di quelle fotografiche.
+    const double reach = (1.2 + 2.6 * e.powerPct / 100.0) * (e.info().commercial ? 0.55 : 1.0) * scale_;
     const Fl_Color beam = colorForKelvin(e.colorTempK);
     const Fl_Color bg = fl_rgb_color(248, 249, 251);
     constexpr int kSteps = 7;
@@ -480,13 +484,12 @@ void SceneCanvas::drawShootPoint(const SceneElement& e, bool sel) {
 }
 
 void SceneCanvas::drawElement(const SceneElement& e, bool sel) {
-    const auto& info = e.info();
     if (e.kind == ElementKind::ShootPoint) {
         drawShootPoint(e, sel);
     } else {
         const double a = e.angleDeg * kPi / 180.0;
         const Local L{toPxX(e.x), toPxY(e.y), std::cos(a), std::sin(a), scale_};
-        const double hw = info.widthM / 2, hd = std::max(0.05, info.depthM / 2);
+        const double hw = e.widthM() / 2, hd = std::max(0.05, e.depthM() / 2);
         const Fl_Color glow = colorForKelvin(e.colorTempK);
         const Fl_Color housing = sel ? theme::accent() : fl_rgb_color(52, 56, 66);
         switch (e.kind) {
@@ -623,12 +626,95 @@ void SceneCanvas::drawElement(const SceneElement& e, bool sel) {
                 L.outline(-hd, -hw, hd, hw, fl_rgb_color(60, 120, 80));
                 break;
             }
+            case ElementKind::FluorescentTube:
+            case ElementKind::LedStrip: {
+                // Plafoniera/profilo visto dall'alto: corpo lungo e sottile con la parte luminosa.
+                const double t = std::max(hd, 0.035);
+                L.rect(-t, -hw, t, hw, kShadow, 3);
+                L.rect(-t, -hw, t, hw, housing);
+                L.rect(-t * 0.55, -hw * 0.97, t * 0.55, hw * 0.97, e.kind == ElementKind::FluorescentTube
+                                                                         ? fl_color_average(glow, fl_rgb_color(220, 255, 225), 0.6f)
+                                                                         : glow);
+                if (e.kind == ElementKind::LedStrip) {
+                    for (double yy = -hw * 0.9; yy <= hw * 0.9; yy += 0.06) {
+                        int px, py;
+                        L.pt(0, yy, px, py);
+                        fl_color(FL_WHITE);
+                        fl_pie(px - 1, py - 1, 3, 3, 0, 360);
+                    }
+                }
+                break;
+            }
+            case ElementKind::IncandescentBulb:
+            case ElementKind::LedBulb: {
+                // Lampadina nuda: alone che irradia in tutte le direzioni.
+                const int r = std::max(7, static_cast<int>(0.07 * scale_));
+                for (int i = 4; i >= 1; --i) {
+                    fl_color(fl_color_average(glow, fl_rgb_color(250, 250, 252), 0.12f * (5 - i)));
+                    const int rr = r + i * r / 2;
+                    fl_pie(L.cx - rr, L.cy - rr, 2 * rr, 2 * rr, 0, 360);
+                }
+                fl_color(sel ? theme::accent() : fl_rgb_color(120, 110, 90));
+                fl_pie(L.cx - r - 2, L.cy - r - 2, 2 * r + 4, 2 * r + 4, 0, 360);
+                fl_color(e.kind == ElementKind::IncandescentBulb ? fl_rgb_color(255, 214, 140) : fl_rgb_color(250, 246, 235));
+                fl_pie(L.cx - r, L.cy - r, 2 * r, 2 * r, 0, 360);
+                if (e.kind == ElementKind::IncandescentBulb) {  // filamento
+                    fl_color(fl_rgb_color(255, 150, 40));
+                    fl_line(L.cx - r / 2, L.cy, L.cx + r / 2, L.cy);
+                } else {
+                    fl_color(fl_rgb_color(200, 200, 205));
+                    fl_pie(L.cx - r / 3, L.cy - r / 3, 2 * (r / 3), 2 * (r / 3), 0, 360);
+                }
+                break;
+            }
+            case ElementKind::MusicStand: {
+                // Tre piedi, asta e leggio inclinato rivolto verso chi suona (lato -x).
+                fl_color(fl_rgb_color(70, 72, 80));
+                for (int k = 0; k < 3; ++k) {
+                    const double la = k * 2.0944 + 0.5236;
+                    int x1, y1, x2, y2;
+                    L.pt(0, 0, x1, y1);
+                    L.pt(0.22 * std::cos(la), 0.22 * std::sin(la), x2, y2);
+                    fl_line_style(FL_SOLID | FL_CAP_ROUND, 2);
+                    fl_line(x1, y1, x2, y2);
+                    fl_line_style(0);
+                }
+                L.rect(-hd * 0.35, -hw, hd * 0.35, hw, kShadow, 3);
+                L.rect(-hd * 0.35, -hw, hd * 0.35, hw, sel ? theme::accent() : fl_rgb_color(38, 40, 46));
+                L.rect(-hd * 0.3, -hw * 0.8, hd * 0.05, -0.02, fl_rgb_color(248, 246, 238));  // spartito
+                L.rect(-hd * 0.3, 0.02, hd * 0.05, hw * 0.8, fl_rgb_color(248, 246, 238));
+                for (int i = 1; i <= 3; ++i) {  // righe del pentagramma
+                    const double fx = -hd * 0.3 + i * hd * 0.08;
+                    int x1, y1, x2, y2;
+                    L.pt(fx, -hw * 0.75, x1, y1);
+                    L.pt(fx, hw * 0.75, x2, y2);
+                    fl_color(fl_rgb_color(160, 160, 165));
+                    fl_line(x1, y1, x2, y2);
+                }
+                break;
+            }
+            case ElementKind::CustomObject: {
+                const Fl_Color c = fl_rgb_color(static_cast<uchar>((e.objColor >> 16) & 255),
+                                                static_cast<uchar>((e.objColor >> 8) & 255),
+                                                static_cast<uchar>(e.objColor & 255));
+                if (e.shape == 1) {
+                    L.ellipse(0, 0, hd, hw, kShadow, 3);
+                    L.ellipse(0, 0, hd, hw, sel ? fl_color_average(theme::accent(), c, 0.4f) : c);
+                    L.ellipse(-hd * 0.2, -hw * 0.2, hd * 0.45, hw * 0.45, shade(c, 0.18));
+                } else {
+                    L.rect(-hd, -hw, hd, hw, kShadow, 3);
+                    L.rect(-hd, -hw, hd, hw, sel ? fl_color_average(theme::accent(), c, 0.4f) : c);
+                    L.rect(-hd, -hw, hd, -hw * 0.55, shade(c, 0.18));
+                    L.outline(-hd, -hw, hd, hw, shade(c, -0.35));
+                }
+                break;
+            }
             default: break;
         }
     }
     // Selezione ed etichetta a "pillola".
     const int cx = toPxX(e.x), cy = toPxY(e.y);
-    const int radius = std::max(16, static_cast<int>(std::max(info.widthM, info.depthM) / 2 * scale_) + 8);
+    const int radius = std::max(16, static_cast<int>(std::max(e.widthM(), e.depthM()) / 2 * scale_) + 8);
     if (sel) {
         fl_color(theme::accent());
         fl_line_style(FL_DASH, 2);
@@ -654,7 +740,7 @@ void SceneCanvas::drawLightMap() {
         const double p = std::clamp(e.powerPct, 1.0, 100.0) / 100.0;
         // Flash: illuminamento equivalente a 1/125 s.
         const double lux1m = info.isFlash ? e.guideNumber * e.guideNumber * p * 2.5 * 125.0 : e.outputLux1m * p;
-        lights.insert(lights.end(), {e.x, e.y, e.angleDeg * kPi / 180.0, lux1m, 0.0});
+        lights.insert(lights.end(), {e.x, e.y, e.angleDeg * kPi / 180.0, lux1m, info.omnidirectional ? 1.0 : 0.0});
     }
     const int step = 2;  // risoluzione: 1 campione ogni 2 pixel
     const int mw = (w() + step - 1) / step, mh = (h() + step - 1) / step;
@@ -892,7 +978,7 @@ void SceneCanvas::draw() {
 
     // Prima fondali, poi luci/schermi, poi soggetti e fotocamera in primo piano.
     const ElementCategory order[] = {ElementCategory::Backdrop, ElementCategory::Screen, ElementCategory::Light,
-                                     ElementCategory::Subject, ElementCategory::Camera};
+                                     ElementCategory::Prop, ElementCategory::Subject, ElementCategory::Camera};
     // Primo passaggio: campo inquadrato e fasci di luce, sotto a tutti gli elementi.
     for (const auto& e : scene_.elements()) {
         if (e.kind == ElementKind::ShootPoint) drawCone(e);

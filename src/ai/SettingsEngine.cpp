@@ -186,7 +186,7 @@ Recommendation SettingsEngine::compute(const Scene& scene) const {
         if (!info.emitsLight) continue;
         const double d = std::max(0.3, dist(e.x, e.y, sx, sy));
         const double f = facing(e, sx, sy);
-        double dirFactor = f > 0 ? 0.25 + 0.75 * f : 0.03;
+        double dirFactor = e.directionFactor(f);
         // Quanta parte del lato del soggetto visto dalla fotocamera viene illuminata:
         // 1 = luce dalla fotocamera, 0.5 = luce laterale, minima = controluce (luce di contorno).
         if (subject) {
@@ -230,7 +230,7 @@ Recommendation SettingsEngine::compute(const Scene& scene) const {
             if (!e.info().emitsLight || e.info().isFlash) continue;
             const double d = std::max(0.3, dist(e.x, e.y, refl.x, refl.y));
             const double f = facing(e, refl.x, refl.y);
-            hit += e.outputLux1m * (e.powerPct / 100.0) * (f > 0 ? 0.25 + 0.75 * f : 0.03) / (d * d);
+            hit += e.outputLux1m * (e.powerPct / 100.0) * e.directionFactor(f) / (d * d);
         }
         const double d = std::max(0.3, dist(refl.x, refl.y, sx, sy));
         const double area = refl.info().widthM * refl.info().widthM * 0.8;
@@ -419,6 +419,23 @@ Recommendation SettingsEngine::compute(const Scene& scene) const {
     for (const auto& name : rimLights)
         r.notes.push_back("\"" + name + "\" è dietro al soggetto: fa da luce di contorno/controluce e contribuisce poco all'esposizione.");
     if (anyDiffused) r.notes.push_back("Luce ammorbidita dai pannelli diffusori: ombre più morbide, circa 1 stop in meno.");
+
+    // Luci commerciali: sfarfallio con la corrente di rete (50 Hz -> 100 lampi al secondo) e resa cromatica.
+    bool fluorescent = false, ledCommercial = false, commercial = false;
+    for (const auto& e : scene.elements()) {
+        if (!e.info().commercial) continue;
+        commercial = true;
+        if (e.kind == ElementKind::FluorescentTube) fluorescent = true;
+        if (e.kind == ElementKind::LedBulb || e.kind == ElementKind::LedStrip) ledCommercial = true;
+    }
+    if ((fluorescent || ledCommercial) && r.shutterS < 1.0 / 100 * 0.95)
+        r.notes.push_back(std::string(fluorescent ? "Neon" : "LED d'ambiente") +
+                          " con tempi più rapidi di 1/100 s: possibili bande e colori che cambiano da uno scatto all'altro "
+                          "(sfarfallio a 100 Hz). Usa 1/100 o 1/50 s, oppure la funzione anti-flicker della fotocamera.");
+    if (fluorescent)
+        r.notes.push_back("I neon hanno spesso una dominante verde: bilancia il bianco su un cartoncino grigio o correggi la tinta verso il magenta.");
+    if (commercial)
+        r.notes.push_back("Le luci commerciali hanno una resa cromatica (CRI) inferiore alle luci fotografiche: per la pelle preferisci luci con CRI 95+ come luce principale.");
 
     // Focale consigliata per il ritratto.
     if (goal == ShootGoal::Portrait && isPerson && subject && subject->kind == ElementKind::Person) {

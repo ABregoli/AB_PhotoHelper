@@ -282,6 +282,37 @@ void testGpuMatchesCpu() {
     double maxDiff = 0;
     for (size_t i = 0; i < mc.size(); ++i) maxDiff = std::max(maxDiff, static_cast<double>(std::fabs(mc[i] - mg[i])));
     CHECK(maxDiff < 0.01);
+
+    // Anteprima dello scatto: la GPU (float) deve dare la stessa immagine della CPU (double).
+    s.add(ElementKind::Backdrop, 4.4, 0).angleDeg = 180;
+    s.add(ElementKind::MusicStand, 2.4, 0.4);
+    s.add(ElementKind::IncandescentBulb, 3.5, 1.2);
+    s.add(ElementKind::FluorescentTube, 2.5, 1.5).angleDeg = -90;
+    SceneElement& box = s.add(ElementKind::CustomObject, 3.3, -0.9);
+    box.objColor = 0x805030;
+    ShotSettings st;
+    st.aperture = 5.6;  // poco sfocato: il confronto guarda il ray tracing
+    st.shutterS = 1.0 / 60;
+    st.iso = 800;
+    b.setMode(ComputeBackend::Mode::Cpu);
+    const LinearShot lc = renderLinear(s, st, 240, 160, 2);
+    b.setMode(ComputeBackend::Mode::Gpu);
+    const LinearShot lg = renderLinear(s, st, 240, 160, 2);
+    b.setMode(ComputeBackend::Mode::Auto);
+    CHECK(lc.backend.rfind("CPU", 0) == 0);
+    CHECK(lg.backend.rfind("GPU", 0) == 0);
+    CHECK(lc.lin.size() == lg.lin.size());
+    if (lc.lin.size() == lg.lin.size()) {
+        size_t off = 0;
+        double sumC = 0, sumG = 0;
+        for (size_t i = 0; i < lc.lin.size(); ++i) {
+            sumC += lc.lin[i];
+            sumG += lg.lin[i];
+            if (std::fabs(lc.lin[i] - lg.lin[i]) > 0.02 + 0.05 * lc.lin[i]) ++off;
+        }
+        CHECK(off < lc.lin.size() / 100);  // solo qualche pixel sui bordi
+        CHECK(std::fabs(sumC - sumG) < 0.01 * sumC);
+    }
 }
 
 void testLightMapCpu() {
@@ -371,6 +402,84 @@ void testLocations() {
         studio |= std::string(p.id) == "studio";
     }
     CHECK(church && cellar && studio);
+}
+
+void testCommercialLightsAndProps() {
+    // Tabella dei tipi: luci commerciali e oggetti di scena.
+    CHECK(kindInfo(ElementKind::FluorescentTube).emitsLight && kindInfo(ElementKind::FluorescentTube).commercial);
+    CHECK(kindInfo(ElementKind::IncandescentBulb).omnidirectional);
+    CHECK(kindInfo(ElementKind::LedBulb).omnidirectional && kindInfo(ElementKind::LedStrip).commercial);
+    CHECK(kindInfo(ElementKind::IncandescentBulb).colorTempK < 3000);
+    CHECK(kindInfo(ElementKind::MusicStand).category == ElementCategory::Prop);
+    CHECK(kindInfo(ElementKind::CustomObject).category == ElementCategory::Prop);
+    CHECK(!kindInfo(ElementKind::MusicStand).emitsLight);
+
+    // Lampadina nuda: illumina anche alle spalle; softbox no.
+    Scene d;
+    d.add(ElementKind::IncandescentBulb, 0, 0).angleDeg = 0;
+    d.add(ElementKind::Softbox, 0, 0).angleDeg = 0;
+    const SceneElement& bulb = d.elements()[0];
+    const SceneElement& box = d.elements()[1];
+    CHECK(std::fabs(bulb.directionFactor(-1.0) - 1.0) < 1e-9);
+    CHECK(box.directionFactor(-1.0) < 0.5);
+
+    // Oggetto personalizzato: misure e colore salvati e ricaricati.
+    Scene s = portraitScene();
+    s.add(ElementKind::CustomObject, 2.8, 0.9);
+    s.add(ElementKind::MusicStand, 2.9, -0.5);
+    SceneElement& obj = s.elements()[s.elements().size() - 2];
+    const SceneElement& stand = s.elements().back();
+    obj.shape = 1;
+    obj.objWidthM = 0.45;
+    obj.objDepthM = 0.45;
+    obj.objHeightM = 1.05;
+    obj.objColor = 0x336699;
+    obj.name = "Colonna";
+    CHECK(std::fabs(stand.objHeightM - 1.1) < 1e-9);
+    CHECK(std::fabs(obj.widthM() - 0.45) < 1e-9 && std::fabs(stand.widthM() - kindInfo(ElementKind::MusicStand).widthM) < 1e-9);
+    CHECK(obj.kind == ElementKind::CustomObject && stand.kind == ElementKind::MusicStand);
+    s.add(ElementKind::FluorescentTube, 2.0, 1.5).angleDeg = -60;
+    s.add(ElementKind::LedBulb, 3.6, 1.2);
+    const std::string path = "photohelper_test_props.phs";
+    CHECK(s.save(path));
+    Scene l;
+    CHECK(l.load(path));
+    std::remove(path.c_str());
+    const SceneElement* lo = nullptr;
+    for (const auto& e : l.elements())
+        if (e.kind == ElementKind::CustomObject) lo = &e;
+    CHECK(lo != nullptr);
+    if (lo) {
+        CHECK(lo->shape == 1 && lo->objColor == 0x336699u && lo->name == "Colonna");
+        CHECK(std::fabs(lo->objWidthM - 0.45) < 1e-6 && std::fabs(lo->objHeightM - 1.05) < 1e-6);
+    }
+    CHECK(l.toText() == s.toText());
+
+    // Consigli del motore: neon -> dominante verde e resa cromatica; sfarfallio se il tempo è rapido.
+    const Recommendation r = SettingsEngine().compute(s);
+    CHECK(r.valid);
+    bool green = false, cri = false, flicker = false;
+    for (const auto& n : r.notes) {
+        if (n.find("verde") != std::string::npos) green = true;
+        if (n.find("CRI") != std::string::npos) cri = true;
+        if (n.find("sfarfallio") != std::string::npos) flicker = true;
+    }
+    CHECK(green && cri);
+    CHECK(flicker == (r.shutterS < 1.0 / 100 * 0.95));
+
+    // Anteprima: la scena con oggetti e lampadine si renderizza e la lampadina accesa schiarisce.
+    ShotSettings st;
+    st.aperture = r.aperture;
+    st.shutterS = r.shutterS;
+    st.iso = r.iso;
+    st.whiteBalanceK = r.whiteBalanceK;
+    const RenderedShot a = renderShot(s, st, 200, 134);
+    CHECK(a.jpeg.size() == 200u * 134 * 3);
+    Scene off = s;
+    for (auto& e : off.elements())
+        if (e.info().commercial) e.powerPct = 1;
+    const RenderedShot b = renderShot(off, st, 200, 134);
+    CHECK(meanOf(a.raw) > meanOf(b.raw));
 }
 
 void testShotRender() {
@@ -602,6 +711,7 @@ int main() {
     testPreferences();
     testLocations();
     testShotRender();
+    testCommercialLightsAndProps();
     testExifAndEmbeddedJpeg();
     testPhotoAnalysis();
     testGpuMatchesCpu();
