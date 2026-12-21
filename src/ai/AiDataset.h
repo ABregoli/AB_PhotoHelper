@@ -8,10 +8,17 @@
 #include "core/Scene.h"
 
 #include <ostream>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace ph {
 
 Scene randomAiScene(unsigned seed);
+// "count" esempi come coppie (prompt completo, risposta con "<fine>").
+std::vector<std::pair<std::string, std::string>> aiDatasetExamples(int count, unsigned seed);
+// Una riga JSON {"prompt": ..., "risposta": ...}.
+void writeAiExample(std::ostream& out, const std::string& prompt, const std::string& answer);
 // Scrive "count" esempi; restituisce quanti ne ha scritti.
 int writeAiDataset(int count, unsigned seed, std::ostream& out);
 

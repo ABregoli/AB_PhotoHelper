@@ -31,6 +31,7 @@ class Fl_Text_Buffer;
 
 namespace ph {
 
+class PersonalDataset;
 class ShotView;
 class HistogramView;
 
@@ -49,6 +50,12 @@ public:
     void resize(int x, int y, int w, int h) override;
     // Carica e analizza una foto (usata anche dai test dell'interfaccia).
     bool loadPhoto(const std::string& path);
+    // Dataset personale: ogni foto analizzata vi viene aggiunta, con il gradimento scelto qui.
+    void setDataset(PersonalDataset* dataset) { dataset_ = dataset; }
+    // Chiamata quando il dataset personale cambia (foto aggiunta o voto cambiato).
+    std::function<void()> onDatasetChanged;
+    // Gradimento della foto caricata (0 = non valutata, 1..5); usata anche dai test.
+    void setRating(int rating);
     // Preferenze ricordate tra un avvio e l'altro (vista, risoluzione, zoom).
     void applyPrefs(const Preferences& prefs);
     void storePrefs(Preferences& prefs) const;
@@ -62,6 +69,9 @@ private:
     void render();
     void analyze();
     void showReport();
+    void addToDataset();
+    void updateDatasetInfo(const std::string& prefix);
+    void layoutAnalysisSide();
     void saveImage();
 
     static void renderTimer(void* self);
@@ -110,6 +120,13 @@ private:
     PhotoAnalysis analysis_;
     bool hasPhoto_ = false;
     std::string photoSourceNote_;
+    std::string photoPath_;
+    bool addPending_ = false;      // la foto appena caricata va aggiunta al dataset
+    std::string exampleId_;        // esempio del dataset per la foto caricata
+    PersonalDataset* dataset_ = nullptr;
+    Fl_Box* ratingLabel_;
+    Fl_Choice* rating_;
+    Fl_Box* datasetInfo_;
 };
 
 }  // namespace ph

@@ -89,22 +89,30 @@ Scene randomAiScene(unsigned seed) {
     return randomSceneImpl(rng);
 }
 
-int writeAiDataset(int count, unsigned seed, std::ostream& out) {
+std::vector<std::pair<std::string, std::string>> aiDatasetExamples(int count, unsigned seed) {
+    std::vector<std::pair<std::string, std::string>> out;
     std::mt19937 rng(seed);
     const auto oldMode = ComputeBackend::instance().mode();
     ComputeBackend::instance().setMode(ComputeBackend::Mode::Cpu);  // risultati identici su ogni PC
     SettingsEngine engine;
-    int written = 0;
-    for (int tries = 0; written < count && tries < count * 3; ++tries) {
+    for (int tries = 0; static_cast<int>(out.size()) < count && tries < count * 3; ++tries) {
         const Scene s = randomSceneImpl(rng);
         const Recommendation r = engine.compute(s);
         if (!r.valid) continue;
-        out << "{\"prompt\": \"" << jsonEscape(aiChatPrompt(aiScenePrompt(s, r))) << "\", \"risposta\": \""
-            << jsonEscape(aiAnswer(r) + kAiAnswerEnd) << "\"}\n";
-        ++written;
+        out.emplace_back(aiChatPrompt(aiScenePrompt(s, r)), aiAnswer(r) + kAiAnswerEnd);
     }
     ComputeBackend::instance().setMode(oldMode);
-    return written;
+    return out;
+}
+
+void writeAiExample(std::ostream& out, const std::string& prompt, const std::string& answer) {
+    out << "{\"prompt\": \"" << jsonEscape(prompt) << "\", \"risposta\": \"" << jsonEscape(answer) << "\"}\n";
+}
+
+int writeAiDataset(int count, unsigned seed, std::ostream& out) {
+    const auto examples = aiDatasetExamples(count, seed);
+    for (const auto& e : examples) writeAiExample(out, e.first, e.second);
+    return static_cast<int>(examples.size());
 }
 
 }  // namespace ph

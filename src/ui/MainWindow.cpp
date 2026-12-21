@@ -16,12 +16,14 @@
 #include "SceneCanvas.h"
 #include "ShotPreviewWindow.h"
 #include "AssistantWindow.h"
+#include "PersonalTrainingWindow.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Native_File_Chooser.H>
 #include <FL/fl_ask.H>
 
 #include <algorithm>
+#include <cstdlib>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -62,7 +64,8 @@ enum Action {
     ActAnalyze,
     ActRulers,
     ActClearGuides,
-    ActAssistant
+    ActAssistant,
+    ActTraining
 };
 
 constexpr int kLocationBase = 1000;
@@ -118,6 +121,7 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&Scatto/&Anteprima dello scatto (RAW e JPEG)...", FL_COMMAND + 'r', menuCb, act(ActPreview));
     menu_->add("&Scatto/Anali&zza una foto scattata...", FL_COMMAND + 'i', menuCb, act(ActAnalyze), FL_MENU_DIVIDER);
     menu_->add("&Scatto/Assistente AI &locale (llama.cpp)...", FL_COMMAND + 'j', menuCb, act(ActAssistant));
+    menu_->add("&Scatto/&Dataset personale e addestramento...", 0, menuCb, act(ActTraining));
     menu_->add("&Elaborazione/&Automatica (GPU se conviene)", 0, menuCb, act(ActComputeAuto), FL_MENU_RADIO | FL_MENU_VALUE);
     menu_->add("&Elaborazione/Solo &CPU", 0, menuCb, act(ActComputeCpu), FL_MENU_RADIO);
     menu_->add("&Elaborazione/&GPU (OpenCL)", 0, menuCb, act(ActComputeGpu), FL_MENU_RADIO | FL_MENU_DIVIDER);
@@ -357,6 +361,8 @@ void MainWindow::openPreview(int tab) {
         preview_ = new ShotPreviewWindow(scene_);
         preview_->applyPrefs(prefs_);
         preview_->onSceneModified = [this] { sceneModifiedExternally(); };
+        preview_->setDataset(&dataset_);
+        preview_->onDatasetChanged = [this] { datasetChanged(); };
     }
     preview_->open(lastRec_, tab);
 }
@@ -367,6 +373,47 @@ void MainWindow::openAssistant() {
         assistant_->applyPrefs(prefs_);
     }
     assistant_->open(lastRec_);
+}
+
+void MainWindow::ensureTrainingWindow() {
+    if (training_) return;
+    training_ = new PersonalTrainingWindow(dataset_);
+    training_->setThreshold(prefs_.getInt("dataset.soglia", 50));
+    training_->onSettingsChanged = [this] { prefs_.set("dataset.soglia", training_->threshold()); };
+    training_->onDatasetEdited = [this] { prefs_.set("dataset.prossima_proposta", 0); };
+    training_->onReleaseModel = [this] {
+        if (assistant_) assistant_->releaseModel(AssistantWindow::Fast);
+    };
+    training_->onTrained = [this](const std::string& path) {
+        prefs_.set("assistente.modello_veloce", path);
+        prefs_.set("dataset.prossima_proposta", 0);
+        if (assistant_) assistant_->loadModel(AssistantWindow::Fast, path, true);
+        setStatus("Modello personale addestrato: il preset veloce dell'assistente ora lo usa.");
+    };
+}
+
+void MainWindow::openTraining() {
+    ensureTrainingWindow();
+    training_->open();
+}
+
+void MainWindow::datasetChanged() {
+    if (training_) training_->refresh();
+    const int fresh = dataset_.untrainedCount();
+    const int threshold = prefs_.getInt("dataset.soglia", 50);
+    // Dopo un "Più tardi" si ripropone con altre 25 foto nuove.
+    const int next = std::max(threshold, prefs_.getInt("dataset.prossima_proposta", 0));
+    if (fresh < next || (training_ && training_->training())) return;
+    const int choice = fl_choice(
+        "Hai %d foto nuove nel dataset personale.\n\nVuoi riaddestrare ora il modello mini con le tue foto e i tuoi "
+        "voti di gradimento?\nL'addestramento gira in background (qualche minuto) e puoi continuare a lavorare.",
+        "Più tardi", "Addestra ora", nullptr, fresh);
+    if (choice == 1) {
+        openTraining();
+        training_->startTraining();
+    } else {
+        prefs_.set("dataset.prossima_proposta", fresh + 25);
+    }
 }
 
 void MainWindow::markSaved() {
@@ -419,6 +466,16 @@ bool MainWindow::confirmDiscard(const char* what) {
 
 void MainWindow::requestClose() {
     if (!confirmDiscard("chiudere photoHelper")) return;
+    if (training_ && training_->training()) {
+        if (fl_choice("È in corso l'addestramento del modello personale.\nChiudendo photoHelper si interrompe "
+                      "(il dataset resta salvato e potrai rifarlo).",
+                      "Annulla", "Chiudi comunque", nullptr) != 1)
+            return;
+        savePreferences();
+        dataset_.save();
+        // Il calcolo di llama.cpp non si interrompe a metà epoca: si esce senza aspettarlo.
+        std::_Exit(0);
+    }
     savePreferences();
     // Chiude anche le finestre secondarie (catalogo, anteprima), altrimenti l'app resterebbe aperta.
     while (Fl_Window* w = Fl::first_window()) w->hide();
@@ -435,6 +492,7 @@ void MainWindow::setMenuToggle(int action, bool on) {
 
 void MainWindow::loadPreferences() {
     prefs_.load(Preferences::defaultPath());
+    dataset_.load(PersonalDataset::defaultPath());
     const Preferences& p = prefs_;
     // Finestra: posizione e dimensione, solo se ricadono su uno schermo presente.
     if (p.has("finestra.w")) {
@@ -653,6 +711,7 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
         case ActClearGuides: self->canvas_->clearGuides(); break;
         case ActAnalyze: self->openPreview(1); break;
         case ActAssistant: self->openAssistant(); break;
+        case ActTraining: self->openTraining(); break;
         case ActComputeAuto: self->setComputeMode(0); break;
         case ActComputeCpu: self->setComputeMode(1); break;
         case ActComputeGpu: self->setComputeMode(2); break;

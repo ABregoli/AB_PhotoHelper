@@ -4,6 +4,8 @@
 #include "ai/AiPrompt.h"
 #include "ai/ComputeBackend.h"
 #include "ai/LocalLlm.h"
+#include "ai/LocalTrainer.h"
+#include "ai/PersonalDataset.h"
 #include "ai/SettingsEngine.h"
 #include "core/Equipment.h"
 #include "core/Locations.h"
@@ -534,6 +536,101 @@ void testAiPromptAndDataset() {
     std::printf("Modello locale: %s\n", out.substr(0, out.find('\n')).c_str());
 }
 
+void testPersonalDataset() {
+    Scene s = portraitScene();
+    const Recommendation r = SettingsEngine().compute(s);
+    CHECK(r.valid);
+    // Foto senza EXIF: non entra nel dataset.
+    PhotoAnalysis a;
+    bool ok = true;
+    std::string why;
+    PersonalDataset::fromAnalysis("/foto/IMG_1.JPG", a, s, r, ok, why);
+    CHECK(!ok && !why.empty());
+    // Foto con EXIF e correzione di uno stop di ISO.
+    a.exif.aperture = 4;
+    a.exif.shutterS = 1.0 / 125;
+    a.exif.iso = 400;
+    a.hasNewSettings = true;
+    a.newAperture = 4;
+    a.newShutterS = 1.0 / 125;
+    a.newIso = 800;
+    PersonalExample e = PersonalDataset::fromAnalysis("/foto/IMG_1.JPG", a, s, r, ok, why);
+    CHECK(ok && e.photo == "IMG_1.JPG" && e.shot.iso == 400 && e.corrected.iso == 800);
+
+    const std::string path = "/tmp/photohelper_test_dataset.jsonl";
+    std::remove(path.c_str());
+    PersonalDataset d;
+    d.load(path);
+    CHECK(d.upsert(e) == 0);
+    CHECK(d.upsert(e) == 0);  // stessa foto: aggiornata, non duplicata
+    CHECK(d.examples().size() == 1 && d.untrainedCount() == 1);
+    // Non valutata: impara le impostazioni corrette.
+    CHECK(PersonalDataset::target(d.examples()[0]).iso == 800 && PersonalDataset::copies(d.examples()[0]) == 1);
+    // Gradita: impara quelle usate, con più peso.
+    CHECK(d.setRating(e.id, 5));
+    CHECK(PersonalDataset::target(d.examples()[0]).iso == 400 && PersonalDataset::copies(d.examples()[0]) == 3);
+    CHECK(PersonalDataset::targetAnswer(d.examples()[0]).find("ISO 400") != std::string::npos);
+    // Non gradita ma senza correzioni: non usata.
+    PersonalExample bad = e;
+    bad.id = "altra";
+    bad.corrected = bad.shot;
+    bad.rating = 1;
+    d.upsert(bad);
+    CHECK(d.examples().size() == 2 && d.usableCount() == 1);
+    // Salvataggio e rilettura.
+    d.markAllTrained();
+    CHECK(d.untrainedCount() == 0);
+    CHECK(d.save());
+    PersonalDataset d2;
+    CHECK(d2.load(path));
+    CHECK(d2.examples().size() == 2);
+    const PersonalExample* back = d2.find(e.id);
+    CHECK(back && back->rating == 5 && back->trained && back->scenePrompt == e.scenePrompt &&
+          back->answerRest == e.answerRest && back->corrected.iso == 800 &&
+          std::fabs(back->shot.shutterS - 1.0 / 125) < 1e-7);
+    d2.setRating(e.id, 4);
+    CHECK(d2.untrainedCount() == 1);
+    // Testi per l'addestramento: 2 copie della foto gradita + 10 scene del motore.
+    const auto texts = d2.trainingTexts(10, 3);
+    CHECK(texts.size() == 12);
+    CHECK(texts[0].rfind("<scena>\n", 0) == 0 && texts[0].find("<fine>") != std::string::npos);
+    std::ostringstream js;
+    CHECK(d2.exportJsonl(js, 5, 3) == 7);
+    CHECK(js.str().find("{\"prompt\": \"<scena>") == 0);
+    CHECK(d2.remove("altra") && d2.examples().size() == 1);
+    std::remove(path.c_str());
+
+    // Addestramento in-app (se c'è il modello mini): breve, solo per verificare che funzioni.
+    std::string model = PHOTOHELPER_SOURCE_DIR "/models/photohelper-mini.gguf";
+    std::FILE* f = std::fopen(model.c_str(), "rb");
+    if (!localTrainingAvailable() || !f) {
+        if (f) std::fclose(f);
+        return;
+    }
+    std::fclose(f);
+    TrainOptions opt;
+    opt.epochs = 1;
+    opt.context = 128;
+    const std::string out = "/tmp/photohelper_test_personale.gguf";
+    int calls = 0;
+    std::string err;
+    const bool trained = trainLocalModel(model, d2.trainingTexts(16, 9), out, opt, [&](const TrainProgress& p) {
+        ++calls;
+        return p.fraction <= 1.0;
+    }, err);
+    CHECK(trained);
+    if (!trained) std::printf("addestramento: %s\n", err.c_str());
+    CHECK(calls > 0);
+    LocalLlm llm;
+    CHECK(llm.load(out, err) && llm.isPhotoHelperModel());
+    std::string answer;
+    CHECK(llm.generate(aiChatPrompt(e.scenePrompt), 120, kAiAnswerEnd, answer, err));
+    AiSettings got;
+    CHECK(parseAiAnswer(answer, got));
+    std::printf("Modello personale (1 epoca): %s\n", answer.substr(0, answer.find('\n')).c_str());
+    std::remove(out.c_str());
+}
+
 void testShotRender() {
     Scene s = portraitScene();
     const Recommendation r = SettingsEngine().compute(s);
@@ -765,6 +862,7 @@ int main() {
     testShotRender();
     testCommercialLightsAndProps();
     testAiPromptAndDataset();
+    testPersonalDataset();
     testExifAndEmbeddedJpeg();
     testPhotoAnalysis();
     testGpuMatchesCpu();

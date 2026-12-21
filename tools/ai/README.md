@@ -22,6 +22,27 @@ L'assistente ha due preset, scelti in alto nella finestra; ognuno ricorda il pro
   caricato nessun modello grande mostra l'analisi completa del motore a regole. Anche la *Domanda
   libera* usa il modello del preset scelto.
 
+## Dataset personale dalle tue foto
+
+Ogni foto caricata in *Scatto → Analizza una foto scattata* entra in un dataset personale
+(`dataset_personale.jsonl` nella cartella della libreria): la scena com'è sul piano, le impostazioni
+lette dagli EXIF e quelle corrette dall'analisi. Accanto al referto c'è il **gradimento** (da 1 a 5):
+
+- foto gradita (4-5): il modello impara le impostazioni che hai usato, con più peso (2-3 copie);
+- non valutata o discreta (0, 3): impara le impostazioni corrette dall'analisi;
+- non gradita (1-2): impara le impostazioni corrette, se l'analisi ne propone; altrimenti la foto
+  resta nel dataset ma non viene usata.
+
+Quando le foto nuove arrivano alla soglia (50, modificabile) l'app propone di riaddestrare il
+modello mini. L'addestramento gira **dentro l'app** con llama.cpp, in background sulla CPU (pochi
+minuti: il modello è piccolo, la GPU non serve) e riparte sempre dal modello mini originale con tutte
+le foto più scene del motore a regole, così il modello non dimentica il resto. Il risultato è
+`modelli/photohelper-mini-personale.gguf` e diventa il modello del preset veloce. Tutto si gestisce
+da *Scatto → Dataset personale e addestramento*: elenco delle foto, voto, rimozione, addestramento.
+
+Per un modello grande sulla GPU, *Esporta per il modello grande* scrive lo stesso dataset (con scene
+del motore) in JSONL, da usare con `finetune_lora.py` come sotto.
+
 ## Modello mini (incluso)
 
 `models/photohelper-mini.gguf` è un piccolo Llama (circa 6,7 milioni di parametri) addestrato da zero

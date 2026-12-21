@@ -85,6 +85,8 @@ add_library(photohelper_core STATIC
   src/ai/AiPrompt.cpp
   src/ai/ComputeBackend.cpp
   src/ai/LocalLlm.cpp
+  src/ai/LocalTrainer.cpp
+  src/ai/PersonalDataset.cpp
   src/ai/SettingsEngine.cpp
 )
 target_include_directories(photohelper_core PUBLIC src PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
@@ -162,6 +164,7 @@ add_executable(photoHelper WIN32
   src/ui/ResultsPanel.cpp
   src/ui/SceneCanvas.cpp
   src/ui/ShotPreviewWindow.cpp
+  src/ui/PersonalTrainingWindow.cpp
   src/ui/AssistantWindow.cpp
   src/ui/Theme.cpp
 )

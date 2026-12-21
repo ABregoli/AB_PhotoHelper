@@ -5,6 +5,7 @@
 #include "ShotPreviewWindow.h"
 
 #include "Theme.h"
+#include "ai/PersonalDataset.h"
 #include "core/Equipment.h"
 #include "core/ShotRender.h"
 
@@ -615,8 +616,28 @@ void ShotPreviewWindow::buildAnalysisTab(int X, int Y, int W, int H) {
     photo_->clearImage("Carica la foto scattata (JPEG o RAW): photoHelper legge gli EXIF, misura esposizione, colore, "
                        "nitidezza e rumore e propone le modifiche alle impostazioni e alla scena.");
     histogram_ = new HistogramView(X + 8, top + photo_->h() + 8, photo_->w(), 134);
+    const int sideX = X + W - kSideW - 120 - 8;
+    ratingLabel_ = new Fl_Box(sideX, top, 90, 26, "Gradimento");
+    ratingLabel_->align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT);
+    ratingLabel_->labelsize(12);
+    ratingLabel_->labelfont(FL_HELVETICA_BOLD);
+    rating_ = new Fl_Choice(sideX + 90, top, kSideW + 120 - 90, 26);
+    rating_->textsize(12);
+    rating_->add("Non valutata|1 - Da rifare|2 - Scarsa|3 - Discreta|4 - Buona|5 - Ottima");
+    rating_->value(0);
+    rating_->tooltip("Quanto ti piace il risultato della foto. Le foto gradite insegnano al modello le impostazioni "
+                     "usate; quelle non gradite le impostazioni corrette dall'analisi.");
+    rating_->deactivate();
+    rating_->callback([](Fl_Widget* w, void* d) {
+        static_cast<ShotPreviewWindow*>(d)->setRating(static_cast<Fl_Choice*>(w)->value());
+    }, this);
+    datasetInfo_ = new Fl_Box(sideX, top + 28, kSideW + 120, 34);
+    datasetInfo_->align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT | FL_ALIGN_TOP | FL_ALIGN_WRAP);
+    datasetInfo_->labelsize(11);
+    datasetInfo_->labelcolor(theme::mutedText());
+    datasetInfo_->copy_label("Le foto analizzate entrano nel dataset personale per riaddestrare il modello locale.");
     report_ = new Fl_Text_Buffer();
-    reportView_ = new Fl_Text_Display(X + W - kSideW - 120 - 8, top, kSideW + 120, H - 46 - 8);
+    reportView_ = new Fl_Text_Display(sideX, top + 66, kSideW + 120, H - 46 - 8 - 66);
     reportView_->buffer(report_);
     reportView_->wrap_mode(Fl_Text_Display::WRAP_AT_BOUNDS, 0);
     reportView_->textsize(12);
@@ -631,8 +652,19 @@ void ShotPreviewWindow::resize(int X, int Y, int W, int H) {
     Fl_Double_Window::resize(X, Y, W, H);
     // L'istogramma resta alto 134 px sotto la foto.
     histogram_->resize(photo_->x(), photo_->y() + photo_->h() + 8, photo_->w(), 134);
+    layoutAnalysisSide();
     if (resolution_->value() == 0) linearDirty_ = true;  // la risoluzione segue la finestra
     if (tabs_->value() == previewTab_) scheduleRender();
+}
+
+void ShotPreviewWindow::layoutAnalysisSide() {
+    // Voto e stato del dataset hanno altezza fissa sopra il referto, che prende il resto della colonna.
+    const int top = analysisTab_->y() + 46;
+    const int sx = reportView_->x(), sw = reportView_->w();
+    ratingLabel_->resize(sx, top, 90, 26);
+    rating_->resize(sx + 90, top, sw - 90, 26);
+    datasetInfo_->resize(sx, top + 28, sw, 34);
+    reportView_->resize(sx, top + 66, sw, analysisTab_->y() + analysisTab_->h() - 8 - (top + 66));
 }
 
 void ShotPreviewWindow::open(const Recommendation& rec, int tab) {
@@ -901,6 +933,9 @@ bool ShotPreviewWindow::loadPhoto(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     photoName_->copy_label((slash == std::string::npos ? path : path.substr(slash + 1)).c_str());
     photo_->set(photoRgb_, {}, w, h, raw ? "anteprima del RAW" : nullptr, nullptr);
+    photoPath_ = path;
+    addPending_ = true;
+    exampleId_.clear();
     analyze();
     return true;
 }
@@ -914,6 +949,61 @@ void ShotPreviewWindow::analyze() {
     if (exif_.aperture > 0 && exif_.shutterS > 0 && exif_.iso > 0 && scene_.shootPoint()) usePhotoSettingsBtn_->activate();
     else usePhotoSettingsBtn_->deactivate();
     showReport();
+    // La foto entra nel dataset una volta, con la scena com'era al caricamento (non dopo
+    // "Applica le modifiche alla scena", che descrive già il prossimo scatto).
+    if (addPending_) {
+        addPending_ = false;
+        addToDataset();
+    }
+}
+
+void ShotPreviewWindow::addToDataset() {
+    if (!dataset_) return;
+    bool ok = false;
+    std::string why;
+    const PersonalExample e = PersonalDataset::fromAnalysis(photoPath_, analysis_, scene_, rec_, ok, why);
+    if (!ok) {
+        rating_->value(0);
+        rating_->deactivate();
+        datasetInfo_->copy_label(("Non aggiunta al dataset personale: " + why + ".").c_str());
+        redraw();
+        return;
+    }
+    const bool existed = dataset_->find(e.id) != nullptr;
+    dataset_->upsert(e);
+    dataset_->save();
+    exampleId_ = e.id;
+    const PersonalExample* stored = dataset_->find(e.id);
+    rating_->value(stored ? stored->rating : 0);
+    rating_->activate();
+    updateDatasetInfo(existed ? "Foto già nel dataset personale, aggiornata." : "Aggiunta al dataset personale.");
+    if (onDatasetChanged) onDatasetChanged();
+}
+
+void ShotPreviewWindow::setRating(int rating) {
+    if (!dataset_ || exampleId_.empty()) return;
+    rating_->value(std::clamp(rating, 0, 5));
+    dataset_->setRating(exampleId_, rating);
+    dataset_->save();
+    const PersonalExample* e = dataset_->find(exampleId_);
+    std::string what;
+    if (e && !PersonalDataset::usable(*e))
+        what = "Voto salvato: senza correzioni proposte questa foto non viene usata per l'addestramento.";
+    else if (e && e->rating >= 4)
+        what = "Voto salvato: il modello imparerà le impostazioni di questa foto.";
+    else
+        what = "Voto salvato: il modello imparerà le impostazioni corrette dall'analisi.";
+    updateDatasetInfo(what);
+    if (onDatasetChanged) onDatasetChanged();
+}
+
+void ShotPreviewWindow::updateDatasetInfo(const std::string& prefix) {
+    if (!dataset_) return;
+    char buf[160];
+    std::snprintf(buf, sizeof buf, " %d foto, %d nuove da addestrare.", static_cast<int>(dataset_->examples().size()),
+                  dataset_->untrainedCount());
+    datasetInfo_->copy_label((prefix + buf).c_str());
+    redraw();
 }
 
 void ShotPreviewWindow::showReport() {

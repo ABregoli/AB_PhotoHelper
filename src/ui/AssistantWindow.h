@@ -49,6 +49,9 @@ public:
     // Carica un modello nel preset indicato.
     bool loadModel(Preset preset, const std::string& path, bool quiet);
     void setPreset(Preset p);
+    // Rilascia il modello del preset (false se sta rispondendo).
+    bool releaseModel(Preset p);
+    bool busy() const { return busy_; }
     Preset preset() const { return preset_; }
     // Domanda sulle impostazioni della scena attuale con il preset scelto.
     void askSettings();

@@ -54,6 +54,11 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   Due **preset**, ognuno con il suo modello: *Veloce* (modello mini, solo le impostazioni in meno di
   un secondo) e *Dettagliato* (modello grande: impostazioni più una spiegazione su luci, alternative
   e rischi; senza modello grande mostra l'analisi completa del motore a regole).
+- **Dataset personale e addestramento**: ogni foto analizzata (EXIF, correzioni dell'analisi e il tuo
+  **gradimento** da 1 a 5) entra in un dataset personale; dopo 50 foto nuove l'app propone di
+  riaddestrare il modello mini, in background dentro l'app (llama.cpp, pochi minuti). Le foto gradite
+  insegnano le impostazioni usate, le altre quelle corrette. Il dataset si esporta anche per mettere
+  a punto un modello grande sulla GPU. Menu *Scatto → Dataset personale e addestramento*.
   Dataset e script di addestramento in [`tools/ai`](tools/ai/README.md)
   (`photoHelper --genera-dataset dataset.jsonl 50000`).
 

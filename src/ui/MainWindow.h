@@ -1,5 +1,6 @@
 #pragma once
 
+#include "ai/PersonalDataset.h"
 #include "ai/SettingsEngine.h"
 #include "core/Preferences.h"
 #include "core/Scene.h"
@@ -21,6 +22,7 @@ class ResultsPanel;
 class EquipmentCatalog;
 class ShotPreviewWindow;
 class AssistantWindow;
+class PersonalTrainingWindow;
 
 class MainWindow : public Fl_Double_Window {
 public:
@@ -74,6 +76,11 @@ private:
     ShotPreviewWindow* preview_ = nullptr;
     AssistantWindow* assistant_ = nullptr;
     void openAssistant();
+    PersonalDataset dataset_;
+    PersonalTrainingWindow* training_ = nullptr;
+    void openTraining();
+    void ensureTrainingWindow();
+    void datasetChanged();
     Recommendation lastRec_;
     void openPreview(int tab);
     void sceneModifiedExternally();

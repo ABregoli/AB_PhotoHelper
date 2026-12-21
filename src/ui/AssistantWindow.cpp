@@ -183,6 +183,13 @@ void AssistantWindow::open(const Recommendation& rec) {
     show();
 }
 
+bool AssistantWindow::releaseModel(Preset p) {
+    if (busy_) return false;
+    llm(p).unload();
+    updateModelInfo();
+    return true;
+}
+
 bool AssistantWindow::loadModel(Preset p, const std::string& path, bool quiet) {
     if (busy_) return false;
     std::string err;
