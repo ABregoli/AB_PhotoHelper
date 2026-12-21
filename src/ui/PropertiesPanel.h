@@ -60,6 +60,7 @@ private:
     static void cbTripod(Fl_Widget*, void*);
     static void cbGoal(Fl_Widget*, void*);
     static void cbAmbient(Fl_Widget*, void*);
+    static void cbLocation(Fl_Widget*, void*);
     static void cbFps(Fl_Widget*, void*);
     static void cbList(Fl_Widget*, void*);
     static void cbDelete(Fl_Widget*, void*);

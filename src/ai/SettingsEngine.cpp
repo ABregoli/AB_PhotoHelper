@@ -64,18 +64,6 @@ double pathTransmission(const Scene& scene, const SceneElement& light, double sx
     return tr;
 }
 
-int ambientColorTemp(Ambient a) {
-    switch (a) {
-        case Ambient::Dark: return 3200;
-        case Ambient::DimIndoor: return 3200;
-        case Ambient::BrightIndoor: return 4000;
-        case Ambient::Overcast: return 6500;
-        case Ambient::Shade: return 7500;
-        case Ambient::Sunny: return 5500;
-    }
-    return 5500;
-}
-
 double motionLimitS(Motion m, ShootGoal g, bool isPerson) {
     double lim = std::numeric_limits<double>::infinity();
     switch (m) {
@@ -186,10 +174,10 @@ Recommendation SettingsEngine::compute(const Scene& scene) const {
     r.frameWidthM = 2.0 * r.subjectDistanceM * std::tan(r.fovHorizontalDeg / 2 * kPi / 180.0);
 
     // --- Luce sul soggetto.
-    const double ambLux = ambientLux(scene.ambient);
+    const double ambLux = scene.ambientLuxValue();
     double continuousLux = ambLux;
     double flashN2 = 0;  // somma dei quadrati dei diaframmi flash a ISO 100
-    double wbWeight = ambLux, wbSum = ambLux * ambientColorTemp(scene.ambient);
+    double wbWeight = ambLux, wbSum = ambLux * scene.ambientKelvin();
     double keyLux = 0;
     bool anyDiffused = false;
     std::vector<std::string> rimLights;

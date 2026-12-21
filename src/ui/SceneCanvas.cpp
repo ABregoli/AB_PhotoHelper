@@ -577,7 +577,7 @@ void SceneCanvas::drawLightMap() {
     const int step = 2;  // risoluzione: 1 campione ogni 2 pixel
     const int mw = (w() + step - 1) / step, mh = (h() + step - 1) / step;
     std::vector<float> ev;
-    ComputeBackend::instance().lightMap(lights, ambientLux(scene_.ambient), toSceneX(x()), toSceneY(y()),
+    ComputeBackend::instance().lightMap(lights, scene_.ambientLuxValue(), toSceneX(x()), toSceneY(y()),
                                         step / scale_, mw, mh, ev);
     lastMapBackend_ = ComputeBackend::instance().lastBackendUsed();
     // Scala colori da EV 2 (blu scuro) a EV 14 (bianco caldo), fusa con lo sfondo.

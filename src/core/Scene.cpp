@@ -98,6 +98,19 @@ double ambientLux(Ambient a) {
 
 Scene::Scene() = default;
 
+int Scene::ambientKelvin() const {
+    if (ambientKOverride > 0) return ambientKOverride;
+    switch (ambient) {
+        case Ambient::Dark: return 3200;
+        case Ambient::DimIndoor: return 3200;
+        case Ambient::BrightIndoor: return 4000;
+        case Ambient::Overcast: return 6500;
+        case Ambient::Shade: return 7500;
+        case Ambient::Sunny: return 5500;
+    }
+    return 5500;
+}
+
 SceneElement& Scene::add(ElementKind kind, double x, double y) {
     SceneElement e;
     e.id = nextId_++;
@@ -160,7 +173,8 @@ bool Scene::save(const std::string& path) const {
     if (!out) return false;
     const auto& db = EquipmentDatabase::instance();
     out << "photoHelper-scene\t1\n";
-    out << "settings\t" << static_cast<int>(goal) << '\t' << static_cast<int>(ambient) << '\t' << videoFps << '\n';
+    out << "settings\t" << static_cast<int>(goal) << '\t' << static_cast<int>(ambient) << '\t' << videoFps << '\t'
+        << location << '\t' << ambientLuxOverride << '\t' << ambientKOverride << '\n';
     for (const auto& e : elements_) {
         std::string cam, lens;
         if (e.kind == ElementKind::ShootPoint) {
@@ -201,6 +215,11 @@ bool Scene::load(const std::string& path) {
                 loaded.goal = static_cast<ShootGoal>(std::stoi(p[1]));
                 loaded.ambient = static_cast<Ambient>(std::stoi(p[2]));
                 loaded.videoFps = std::stoi(p[3]);
+                if (p.size() >= 7) {
+                    loaded.location = p[4];
+                    loaded.ambientLuxOverride = std::stod(p[5]);
+                    loaded.ambientKOverride = std::stoi(p[6]);
+                }
             } else if (p[0] == "element" && p.size() >= 16) {
                 const ElementKindInfo* info = kindInfoById(p[1]);
                 if (!info) continue;

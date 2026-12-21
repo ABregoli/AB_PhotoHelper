@@ -24,7 +24,7 @@ jobs:
       - name: Dipendenze
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake g++ libfltk1.3-dev libxcursor-dev libxfixes-dev libxft-dev libxinerama-dev
+          sudo apt-get install -y cmake g++ libfltk1.3-dev libjpeg-dev libpng-dev libxcursor-dev libxfixes-dev libxft-dev libxinerama-dev
       - name: Versione
         id: ver
         run: |

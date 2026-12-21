@@ -19,6 +19,7 @@ enum class Mount {
 };
 
 const char* mountName(Mount m);
+constexpr int kMountCount = 8;
 
 struct Camera {
     std::string brand;
@@ -37,6 +38,11 @@ struct Camera {
     double flashSync;      // tempo di sincro flash (s)
     std::string video;     // risoluzione/frame rate massimi
     int priceEur;
+    // Libreria personalizzabile.
+    std::string photoPath;  // foto scelta dall'utente (vuoto = illustrazione)
+    bool custom = false;    // aggiunta dall'utente
+    bool modified = false;  // voce di serie modificata dall'utente
+    std::string key;        // nome originale delle voci di serie
 
     std::string displayName() const { return brand + " " + model; }
     double cropFactor() const;
@@ -57,6 +63,10 @@ struct Lens {
     double isStops;
     double minFocusM;
     int priceEur;
+    std::string photoPath;
+    bool custom = false;
+    bool modified = false;
+    std::string key;
 
     bool isPrime() const { return focalMax <= focalMin; }
     // Apertura massima alla focale indicata (interpolazione per gli zoom).
@@ -66,6 +76,8 @@ struct Lens {
 class EquipmentDatabase {
 public:
     static const EquipmentDatabase& instance();
+    // Accesso in scrittura per la libreria personalizzata.
+    static EquipmentDatabase& edit();
 
     const std::vector<Camera>& cameras() const { return cameras_; }
     const std::vector<Lens>& lenses() const { return lenses_; }
@@ -75,8 +87,32 @@ public:
     int findCamera(const std::string& displayName) const;
     int findLens(const std::string& name) const;
 
+    // ---- Libreria personalizzata (salvata in libraryDir()/library.txt)
+    static std::string libraryDir();
+    bool loadLibrary(std::string* error = nullptr);
+    // Torna ai dati di serie e rilegge la libreria da disco.
+    bool reload(std::string* error = nullptr);
+    bool saveLibrary(std::string* error = nullptr) const;
+    // Copia una foto nella cartella della libreria e restituisce il nuovo percorso.
+    static std::string importPhoto(const std::string& source, const std::string& baseName, std::string* error = nullptr);
+
+    int addCamera(Camera c);  // restituisce l'indice
+    int addLens(Lens l);
+    void updateCamera(int index, const Camera& c);
+    void updateLens(int index, const Lens& l);
+    bool removeCamera(int index);  // solo voci personalizzate; almeno una fotocamera resta
+    bool removeLens(int index);    // solo voci personalizzate
+    void restoreCamera(int index);  // ripristina i dati di serie
+    void restoreLens(int index);
+    // Incrementato a ogni modifica: chi tiene immagini in cache lo usa per invalidarle.
+    int revision() const { return revision_; }
+
 private:
     EquipmentDatabase();
+    void loadBuiltins();
+    std::vector<Camera> builtinCameras_;
+    std::vector<Lens> builtinLenses_;
+    int revision_ = 0;
     std::vector<Camera> cameras_;
     std::vector<Lens> lenses_;
 };

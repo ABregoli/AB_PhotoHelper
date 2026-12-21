@@ -1,5 +1,8 @@
 #include "Icons.h"
 
+#include "ImageCache.h"
+#include "Theme.h"
+
 #include <FL/fl_draw.H>
 
 #include <algorithm>
@@ -41,7 +44,7 @@ void circleO(const Box& b, double cx, double cy, double r, Fl_Color c) {
 }
 void line(const Box& b, double x1, double y1, double x2, double y2, Fl_Color c, int width = 1) {
     fl_color(c);
-    fl_line_style(FL_SOLID | FL_CAP_ROUND, width);
+    fl_line_style(FL_SOLID | FL_CAP_ROUND, width * images::superSample());
     fl_line(b.X(x1), b.Y(y1), b.X(x2), b.Y(y2));
     fl_line_style(0);
 }
@@ -184,96 +187,150 @@ void drawCameraWithLens(const Camera& cam, const Lens& lens, double focalMm, int
                        cam.brand == "OM System";
     const bool fullFrame = cam.sensorFormat == "Full Frame";
 
-    // Dimensioni in unità arbitrarie: corpo 1.0 di larghezza, obiettivo proporzionale.
+    // Dimensioni in unità del corpo (larghezza 1.0); obiettivo proporzionale a focale e apertura.
     const double bodyW = reflex ? 1.0 : 0.95;
     const double bodyH = reflex ? 0.72 : (fullFrame ? 0.66 : 0.58);
     const double zoomExt = lens.isPrime() ? 0 : (focalMm - lens.focalMin) / std::max(1.0, lens.focalMax - lens.focalMin);
     const double lensLen = 0.18 + 0.38 * std::log10(std::max(10.0, lens.focalMin)) / 2.5 * (1 + 0.4 * zoomExt) +
                            (lens.focalMax > 150 ? 0.3 : 0.0);
     const double lensDia = std::clamp(0.34 + 0.55 / lens.apertureWide, 0.4, 0.72);
-    const double totalW = bodyW + lensLen + 0.05;
-    const double totalH = bodyH + (reflex || retro ? 0.18 : 0.06);
-    const double scale = std::min((w - 8) / totalW, (h - 8) / totalH);
+    const double topExtra = reflex || retro ? 0.2 : 0.08;
+    const double totalW = bodyW + lensLen + 0.06;
+    const double totalH = bodyH + topExtra + 0.04;
+    const double scale = std::min((w * 0.94) / totalW, (h * 0.94) / totalH);
     const int ox = x + static_cast<int>((w - totalW * scale) / 2);
-    const int oy = y + static_cast<int>((h - totalH * scale) / 2 + (reflex || retro ? 0.18 : 0.06) * scale);
+    const int oy = y + static_cast<int>((h - totalH * scale) / 2 + topExtra * scale);
     auto X = [&](double u) { return ox + static_cast<int>(std::lround(u * scale)); };
     auto Y = [&](double v) { return oy + static_cast<int>(std::lround(v * scale)); };
     auto L = [&](double v) { return std::max(1, static_cast<int>(std::lround(v * scale))); };
+    auto mix = [](Fl_Color a, Fl_Color b, double t) { return fl_color_average(b, a, static_cast<float>(t)); };
 
-    const Fl_Color body = retro ? fl_rgb_color(205, 205, 200) : fl_rgb_color(38, 40, 46);
-    const Fl_Color bodyDark = fl_rgb_color(25, 26, 30);
-    const Fl_Color leather = retro ? fl_rgb_color(60, 58, 55) : fl_rgb_color(50, 52, 58);
+    const Fl_Color bodyTop = retro ? fl_rgb_color(226, 226, 222) : fl_rgb_color(72, 76, 86);
+    const Fl_Color bodyBot = retro ? fl_rgb_color(170, 170, 166) : fl_rgb_color(26, 27, 31);
+    const Fl_Color gripC = fl_rgb_color(22, 23, 26);
+    const int rr = L(0.06);
 
-    // Impugnatura e corpo.
-    fl_color(body);
-    fl_rectf(X(0), Y(0), L(bodyW), L(bodyH));
-    fl_color(bodyDark);
-    fl_rectf(X(0), Y(0.08), L(0.24), L(bodyH - 0.08));  // impugnatura
-    if (retro) {
-        fl_color(leather);
-        fl_rectf(X(0.24), Y(0.2), L(bodyW - 0.24), L(bodyH - 0.32));
-    }
-    // Pentaprisma o mirino.
+    // Ombra a terra.
+    fl_color(fl_rgb_color(205, 208, 214));
+    fl_pie(X(0.02), Y(bodyH - 0.02), L(totalW - 0.06), L(0.08), 0, 360);
+
+    // Pentaprisma / mirino (dietro al corpo).
     if (reflex) {
-        fl_color(body);
-        fl_begin_polygon();
-        fl_vertex(X(0.36), Y(0));
-        fl_vertex(X(0.46), Y(-0.18));
-        fl_vertex(X(0.7), Y(-0.18));
-        fl_vertex(X(0.8), Y(0));
-        fl_end_polygon();
+        for (int i = 0; i <= L(0.2); ++i) {
+            const double t = double(i) / std::max(1, L(0.2));
+            fl_color(mix(bodyTop, bodyBot, 0.15 + 0.3 * t));
+            const double v = -0.2 + 0.2 * t;
+            const double half = 0.13 + 0.09 * t;
+            fl_xyline(X(0.58 - half), Y(v), X(0.58 + half));
+        }
     } else if (retro) {
-        fl_color(body);
-        fl_rectf(X(0.4), Y(-0.16), L(0.34), L(0.17));
-        fl_color(bodyDark);
-        fl_rectf(X(0.08), Y(-0.06), L(0.12), L(0.07));  // ghiera
+        theme::verticalGradient(X(0.42), Y(-0.17), L(0.32), L(0.19), mix(bodyTop, FL_WHITE, 0.3), bodyTop, rr / 2);
+        fl_color(fl_rgb_color(40, 40, 44));
+        fl_pie(X(0.1), Y(-0.1), L(0.16), L(0.1), 0, 360);  // ghiera tempi
+        fl_pie(X(0.8), Y(-0.08), L(0.12), L(0.08), 0, 360);
     } else {
-        fl_color(body);
-        fl_rectf(X(0.5), Y(-0.06), L(0.3), L(0.07));
+        theme::verticalGradient(X(0.5), Y(-0.08), L(0.3), L(0.1), bodyTop, mix(bodyTop, bodyBot, 0.4), rr / 2);
     }
-    // Pulsante di scatto e marchio.
-    fl_color(fl_rgb_color(170, 30, 30));
-    fl_rectf(X(0.05), Y(-0.03), L(0.12), L(0.04));
-    fl_color(retro ? bodyDark : fl_rgb_color(200, 200, 205));
-    fl_font(FL_HELVETICA_BOLD, std::max(7, L(0.075)));
-    fl_draw(cam.brand.c_str(), X(0.3), Y(0.04), L(0.6), L(0.1), FL_ALIGN_CENTER);
+    // Ghiera dei modi e pulsante di scatto.
+    fl_color(fl_rgb_color(55, 57, 63));
+    fl_rectf(X(0.08), Y(-0.05), L(0.14), L(0.06));
+    fl_color(fl_rgb_color(185, 40, 40));
+    fl_pie(X(0.03), Y(-0.04), L(0.08), L(0.04), 0, 360);
 
-    // Obiettivo.
-    const double lx = bodyW, cy = bodyH * 0.55;
-    const double mountDia = lensDia * 0.9;
-    fl_color(fl_rgb_color(150, 150, 155));
-    fl_rectf(X(lx), Y(cy - mountDia / 2), L(0.04), L(mountDia));
-    fl_color(fl_rgb_color(30, 31, 35));
-    fl_rectf(X(lx + 0.04), Y(cy - lensDia / 2), L(lensLen), L(lensDia));
-    // Ghiere.
-    fl_color(fl_rgb_color(70, 72, 78));
-    for (double r = 0.22; r < 0.85; r += 0.3) fl_rectf(X(lx + 0.04 + lensLen * r), Y(cy - lensDia / 2), L(lensLen * 0.14), L(lensDia));
-    if (lens.stabilized) {
-        fl_color(fl_rgb_color(200, 200, 205));
-        fl_font(FL_HELVETICA_BOLD, std::max(6, L(0.06)));
-        fl_draw("IS", X(lx + 0.06), Y(cy - lensDia / 2 + 0.02), L(0.12), L(0.08), FL_ALIGN_LEFT);
+    // Corpo con sfumatura e angoli arrotondati.
+    theme::verticalGradient(X(0), Y(0), L(bodyW), L(bodyH), bodyTop, bodyBot, rr);
+    // Riflesso superiore.
+    fl_color(mix(bodyTop, FL_WHITE, retro ? 0.5 : 0.25));
+    fl_xyline(X(0.05), Y(0.012), X(bodyW - 0.05));
+    // Impugnatura in gomma con texture.
+    theme::verticalGradient(X(0), Y(0.06), L(0.25), L(bodyH - 0.1), mix(gripC, FL_WHITE, 0.12), gripC, rr);
+    fl_color(mix(gripC, FL_WHITE, 0.08));
+    for (double v = 0.12; v < bodyH - 0.08; v += 0.035) fl_xyline(X(0.03), Y(v), X(0.22));
+    if (retro) {
+        // Rivestimento in pelle.
+        theme::verticalGradient(X(0.26), Y(0.2), L(bodyW - 0.27), L(bodyH - 0.3), fl_rgb_color(70, 66, 62),
+                                fl_rgb_color(45, 42, 40), rr / 2);
     }
-    // Lente frontale.
-    fl_color(fl_rgb_color(90, 120, 170));
-    fl_rectf(X(lx + 0.04 + lensLen) - 2, Y(cy - lensDia * 0.42), 3, L(lensDia * 0.84));
+    // Attacchi tracolla.
+    fl_color(fl_rgb_color(150, 152, 158));
+    fl_rectf(X(bodyW - 0.03), Y(0.08), L(0.03), L(0.05));
+    // Marchio.
+    fl_color(retro ? fl_rgb_color(40, 40, 44) : fl_rgb_color(225, 226, 230));
+    fl_font(FL_HELVETICA_BOLD, std::max(7, L(0.08)));
+    fl_draw(cam.brand.c_str(), X(0.3), Y(0.03), L(0.6), L(0.12), FL_ALIGN_CENTER);
+    fl_font(FL_HELVETICA, std::max(6, L(0.05)));
+    fl_color(retro ? fl_rgb_color(70, 70, 74) : fl_rgb_color(160, 162, 170));
+    fl_draw(cam.model.c_str(), X(0.3), Y(bodyH - 0.12), L(0.6), L(0.08), FL_ALIGN_CENTER);
+
+    // Obiettivo: cilindro con ombreggiatura (scuro - chiaro - scuro).
+    const double lx = bodyW, cy = bodyH * 0.55;
+    const double top = cy - lensDia / 2;
+    const Fl_Color barrel = fl_rgb_color(30, 31, 35), barrelLight = fl_rgb_color(92, 95, 104);
+    auto cylinder = [&](double u0, double len, double dia, Fl_Color dark, Fl_Color light) {
+        const int x0 = X(u0), ww = L(len), y0 = Y(cy - dia / 2), hh = L(dia);
+        for (int i = 0; i < hh; ++i) {
+            const double t = double(i) / std::max(1, hh - 1);
+            const double k = 1.0 - std::fabs(t - 0.35) / 0.65;  // riflesso spostato verso l'alto
+            fl_color(mix(dark, light, std::clamp(k, 0.0, 1.0)));
+            fl_xyline(x0, y0 + i, x0 + ww - 1);
+        }
+    };
+    // Baionetta metallica.
+    cylinder(lx, 0.045, lensDia * 0.92, fl_rgb_color(120, 122, 128), fl_rgb_color(225, 227, 232));
+    cylinder(lx + 0.045, lensLen, lensDia, barrel, barrelLight);
+    // Ghiere zigrinate.
+    for (double r : {0.18, 0.58}) {
+        const double u = lx + 0.045 + lensLen * r, len = lensLen * 0.22;
+        cylinder(u, len, lensDia * 1.02, fl_rgb_color(18, 18, 21), fl_rgb_color(70, 72, 80));
+        fl_color(fl_rgb_color(12, 12, 14));
+        for (double k = 0.01; k < len; k += 0.018) fl_yxline(X(u + k), Y(top), Y(top + lensDia));
+    }
+    // Anello colorato / scritte.
+    fl_color(cam.brand == "Canon" ? fl_rgb_color(200, 40, 40) : cam.brand == "Sony" ? fl_rgb_color(230, 120, 40)
+                                                                                   : fl_rgb_color(200, 200, 205));
+    fl_rectf(X(lx + 0.045 + lensLen * 0.86), Y(top), std::max(1, L(0.012)), L(lensDia));
+    if (lens.stabilized) {
+        fl_color(fl_rgb_color(215, 216, 220));
+        fl_font(FL_HELVETICA_BOLD, std::max(6, L(0.055)));
+        fl_draw("IS", X(lx + 0.06), Y(top + 0.02), L(0.1), L(0.07), FL_ALIGN_LEFT);
+    }
+    // Lente frontale con riflesso.
+    const double fx = lx + 0.045 + lensLen;
+    cylinder(fx - 0.02, 0.03, lensDia * 0.86, fl_rgb_color(40, 60, 110), fl_rgb_color(120, 170, 235));
+    fl_color(fl_rgb_color(230, 240, 255));
+    fl_rectf(X(fx - 0.012), Y(cy - lensDia * 0.3), std::max(1, L(0.008)), L(lensDia * 0.18));
     fl_pop_clip();
 }
 
 void EquipmentPreview::draw() {
     fl_push_clip(x(), y(), w(), h());
-    fl_color(FL_WHITE);
-    fl_rectf(x(), y(), w(), h());
-    fl_color(fl_rgb_color(205, 210, 220));
-    fl_rect(x(), y(), w(), h());
+    theme::roundedRect(x(), y(), w(), h(), 10, FL_WHITE);
+    theme::roundedFrame(x(), y(), w(), h(), 10, fl_rgb_color(205, 210, 220));
     if (kind_ == ElementKind::ShootPoint) {
         const auto& db = EquipmentDatabase::instance();
-        const Camera& cam = db.cameras()[cameraIndex_];
-        const Lens& lens = db.lenses()[lensIndex_];
-        drawCameraWithLens(cam, lens, focal_, x() + 6, y() + 4, w() - 12, h() - 26);
-        fl_color(fl_rgb_color(60, 65, 75));
-        fl_font(FL_HELVETICA, 11);
-        const std::string caption = cam.displayName() + "  +  " + lens.name;
-        fl_draw(caption.c_str(), x() + 4, y() + h() - 20, w() - 8, 18, FL_ALIGN_CENTER | FL_ALIGN_CLIP);
+        if (cameraIndex_ < static_cast<int>(db.cameras().size()) && lensIndex_ < static_cast<int>(db.lenses().size())) {
+            const Camera& cam = db.cameras()[cameraIndex_];
+            const Lens& lens = db.lenses()[lensIndex_];
+            const bool camPhoto = !cam.photoPath.empty(), lensPhoto = !lens.photoPath.empty();
+            const int ih = h() - 30;
+            if (lensPhoto) {
+                // Foto della fotocamera (o illustrazione) e foto dell'obiettivo affiancate.
+                const int half = (w() - 18) / 2;
+                if (auto* a = images::cameraImage(cameraIndex_, lensIndex_, focal_, half, ih, FL_WHITE)) a->draw(x() + 6, y() + 6);
+                if (auto* b = images::photo(lens.photoPath, half, ih, FL_WHITE)) b->draw(x() + 12 + half, y() + 6);
+            } else if (auto* img = images::cameraImage(cameraIndex_, lensIndex_, focal_, w() - 12, ih, FL_WHITE)) {
+                img->draw(x() + 6, y() + 6);
+            } else {
+                drawCameraWithLens(cam, lens, focal_, x() + 6, y() + 6, w() - 12, ih);
+            }
+            (void)camPhoto;
+            fl_color(fl_rgb_color(60, 65, 75));
+            fl_font(FL_HELVETICA, 11);
+            const std::string caption = cam.displayName() + "  +  " + lens.name;
+            fl_draw(caption.c_str(), x() + 4, y() + h() - 22, w() - 8, 18, FL_ALIGN_CENTER | FL_ALIGN_CLIP);
+        }
+    } else if (auto* img = images::kindIcon(kind_, std::min(w(), h()) - 16, FL_WHITE)) {
+        img->draw(x() + (w() - img->w()) / 2, y() + (h() - img->h()) / 2);
     } else {
         drawKindIcon(kind_, x() + 10, y() + 8, w() - 20, h() - 16);
     }

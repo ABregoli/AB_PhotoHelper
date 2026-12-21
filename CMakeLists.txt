@@ -30,7 +30,10 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS src/ai/ComputeKer
 
 add_library(photohelper_core STATIC
   src/core/Equipment.cpp
+  src/core/Locations.cpp
+  src/core/PhotoAnalysis.cpp
   src/core/Scene.cpp
+  src/core/ShotRender.cpp
   src/core/Updater.cpp
   src/ai/ComputeBackend.cpp
   src/ai/SettingsEngine.cpp
@@ -46,7 +49,7 @@ endif()
 if(MSVC)
   target_compile_options(photohelper_core PRIVATE /W4 /utf-8)
 else()
-  target_compile_options(photohelper_core PRIVATE -Wall -Wextra)
+  target_compile_options(photohelper_core PRIVATE -Wall -Wextra -Wno-missing-field-initializers)
 endif()
 
 # --------------------------------------------------------------------- FLTK
@@ -56,23 +59,29 @@ find_program(PH_FLTK_CONFIG fltk-config)
 if(PHOTOHELPER_STATIC_FLTK AND PH_FLTK_CONFIG AND NOT WIN32)
   # Eseguibile Linux portabile: libfltk.a + librerie X11 di sistema.
   execute_process(COMMAND ${PH_FLTK_CONFIG} --cxxflags OUTPUT_VARIABLE PH_FLTK_CXX OUTPUT_STRIP_TRAILING_WHITESPACE)
-  execute_process(COMMAND ${PH_FLTK_CONFIG} --ldstaticflags OUTPUT_VARIABLE PH_FLTK_STATIC OUTPUT_STRIP_TRAILING_WHITESPACE)
+  execute_process(COMMAND ${PH_FLTK_CONFIG} --use-images --ldstaticflags OUTPUT_VARIABLE PH_FLTK_STATIC OUTPUT_STRIP_TRAILING_WHITESPACE)
   separate_arguments(PH_FLTK_LIBS UNIX_COMMAND "${PH_FLTK_STATIC}")
+  # Anche JPEG, PNG e zlib statici, se disponibili: i nomi delle librerie cambiano tra le distribuzioni.
+  foreach(lib jpeg png z)
+    find_library(PH_STATIC_${lib} NAMES lib${lib}.a lib${lib}16.a)
+    if(PH_STATIC_${lib})
+      list(TRANSFORM PH_FLTK_LIBS REPLACE "^-l${lib}$" "${PH_STATIC_${lib}}")
+    endif()
+  endforeach()
   string(REGEX MATCHALL "-I[^ ]+" PH_FLTK_INC_FLAGS "${PH_FLTK_CXX}")
   string(REPLACE "-I" "" PH_FLTK_INCLUDES "${PH_FLTK_INC_FLAGS}")
 else()
   find_package(FLTK CONFIG QUIET)
   if(TARGET fltk::fltk)
-    set(PH_FLTK_LIBS fltk::fltk)
+    set(PH_FLTK_LIBS fltk::images fltk::fltk)
   elseif(TARGET fltk)
-    set(PH_FLTK_LIBS fltk)
+    set(PH_FLTK_LIBS fltk_images fltk)
     if(FLTK_INCLUDE_DIRS)
       set(PH_FLTK_INCLUDES ${FLTK_INCLUDE_DIRS})
     endif()
   else()
     set(FLTK_SKIP_OPENGL ON)
     set(FLTK_SKIP_FORMS ON)
-    set(FLTK_SKIP_IMAGES ON)
     set(FLTK_SKIP_FLUID ON)
     find_package(FLTK REQUIRED)
     set(PH_FLTK_INCLUDES ${FLTK_INCLUDE_DIR})
@@ -87,11 +96,14 @@ add_executable(photoHelper WIN32
   src/ui/DockPanel.cpp
   src/ui/EquipmentCatalog.cpp
   src/ui/Icons.cpp
+  src/ui/ImageCache.cpp
+  src/ui/LibraryEditor.cpp
   src/ui/MainWindow.cpp
   src/ui/PalettePanel.cpp
   src/ui/PropertiesPanel.cpp
   src/ui/ResultsPanel.cpp
   src/ui/SceneCanvas.cpp
+  src/ui/ShotPreviewWindow.cpp
   src/ui/Theme.cpp
 )
 if(WIN32)
@@ -102,6 +114,11 @@ endif()
 target_include_directories(photoHelper PRIVATE src)
 target_include_directories(photoHelper SYSTEM PRIVATE ${PH_FLTK_INCLUDES})
 target_link_libraries(photoHelper PRIVATE photohelper_core ${PH_FLTK_LIBS} Threads::Threads)
+if(UNIX AND NOT APPLE)
+  # fl_create_offscreen di FLTK 1.3 chiama direttamente Xlib.
+  find_package(X11 REQUIRED)
+  target_link_libraries(photoHelper PRIVATE X11::X11)
+endif()
 if(MINGW)
   target_link_options(photoHelper PRIVATE -static -static-libgcc -static-libstdc++)
 endif()

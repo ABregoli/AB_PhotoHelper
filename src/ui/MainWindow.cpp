@@ -4,10 +4,12 @@
 #include "EquipmentCatalog.h"
 #include "Theme.h"
 #include "ai/ComputeBackend.h"
+#include "core/Locations.h"
 #include "PalettePanel.h"
 #include "PropertiesPanel.h"
 #include "ResultsPanel.h"
 #include "SceneCanvas.h"
+#include "ShotPreviewWindow.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Native_File_Chooser.H>
@@ -48,9 +50,12 @@ enum Action {
     ActComputeAuto,
     ActComputeCpu,
     ActComputeGpu,
-    ActComputeInfo
+    ActComputeInfo,
+    ActPreview,
+    ActAnalyze
 };
 
+constexpr int kLocationBase = 1000;
 int idxPalette = -1, idxProps = -1, idxResults = -1;
 
 struct UpdateJob {
@@ -79,6 +84,12 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&File/&Nuova scena", FL_COMMAND + 'n', menuCb, act(ActNew));
     menu_->add("&File/&Apri scena...", FL_COMMAND + 'o', menuCb, act(ActOpen));
     menu_->add("&File/&Salva scena...", FL_COMMAND + 's', menuCb, act(ActSave), FL_MENU_DIVIDER);
+    {
+        const auto& presets = locationPresets();
+        for (size_t i = 0; i < presets.size(); ++i)
+            menu_->add((std::string("&File/Nuova scena da &ambiente/") + menuEscape(presets[i].label)).c_str(), 0, menuCb,
+                       act(kLocationBase + static_cast<int>(i)));
+    }
     menu_->add("&File/Scena di &esempio (ritratto)", 0, menuCb, act(ActExample), FL_MENU_DIVIDER);
     menu_->add("&File/&Esci", FL_COMMAND + 'q', menuCb, act(ActQuit));
     idxPalette = menu_->add("&Visualizza/Elenco &elementi", FL_F + 9, menuCb, act(ActTogglePalette), FL_MENU_TOGGLE | FL_MENU_VALUE);
@@ -90,6 +101,8 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&Visualizza/&Mappa della luce sul piano", FL_COMMAND + 'l', menuCb, act(ActLightMap), FL_MENU_TOGGLE);
     menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
     menu_->add("A&ttrezzatura/&Catalogo fotocamere e obiettivi...", FL_COMMAND + 'k', menuCb, act(ActCatalog));
+    menu_->add("&Scatto/&Anteprima dello scatto (RAW e JPEG)...", FL_COMMAND + 'r', menuCb, act(ActPreview));
+    menu_->add("&Scatto/Anali&zza una foto scattata...", FL_COMMAND + 'i', menuCb, act(ActAnalyze));
     menu_->add("&Elaborazione/&Automatica (GPU se conviene)", 0, menuCb, act(ActComputeAuto), FL_MENU_RADIO | FL_MENU_VALUE);
     menu_->add("&Elaborazione/Solo &CPU", 0, menuCb, act(ActComputeCpu), FL_MENU_RADIO);
     menu_->add("&Elaborazione/&GPU (OpenCL)", 0, menuCb, act(ActComputeGpu), FL_MENU_RADIO | FL_MENU_DIVIDER);
@@ -241,7 +254,9 @@ void MainWindow::setStatus(const std::string& text) {
 
 void MainWindow::recompute() {
     const Recommendation r = engine_.compute(scene_);
+    lastRec_ = r;
     results_->show(r);
+    if (preview_ && preview_->shown()) preview_->sceneChanged(r);
     if (r.valid) {
         char buf[200];
         std::snprintf(buf, sizeof buf, "%s   %s   ISO %d   %dK", SettingsEngine::formatAperture(r.aperture).c_str(),
@@ -302,6 +317,7 @@ void MainWindow::openCatalog() {
             canvas_->redraw();
             recompute();
         };
+        catalog_->onModify = [this](const std::function<void()>& op) { modifyLibrary(op); };
         catalog_->onLensPicked = [this](int li) {
             for (auto& e : scene_.elements()) {
                 if (e.kind != ElementKind::ShootPoint) continue;
@@ -316,6 +332,58 @@ void MainWindow::openCatalog() {
         };
     }
     catalog_->open(sp->cameraIndex, sp->lensIndex);
+}
+
+// Esegue una modifica alla libreria mantenendo coerente il punto di scatto (gli indici possono cambiare).
+void MainWindow::openPreview(int tab) {
+    if (!preview_) {
+        preview_ = new ShotPreviewWindow(scene_);
+        preview_->onSceneModified = [this] { sceneModifiedExternally(); };
+    }
+    preview_->open(lastRec_, tab);
+}
+
+void MainWindow::openPhoto(const std::string& path) {
+    openPreview(1);
+    preview_->loadPhoto(path);
+}
+
+void MainWindow::sceneModifiedExternally() {
+    properties_->showElement(canvas_->selected());
+    canvas_->redraw();
+    recompute();
+}
+
+void MainWindow::modifyLibrary(const std::function<void()>& op) {
+    auto& db = EquipmentDatabase::edit();
+    std::string camName, lensName;
+    if (const SceneElement* sp = scene_.shootPoint()) {
+        camName = db.cameras()[sp->cameraIndex].key;
+        lensName = db.lenses()[sp->lensIndex].key;
+    }
+    op();
+    for (auto& e : scene_.elements()) {
+        if (e.kind != ElementKind::ShootPoint) continue;
+        int ci = -1, li = -1;
+        for (int i = 0; i < static_cast<int>(db.cameras().size()); ++i)
+            if (db.cameras()[i].key == camName) ci = i;
+        for (int i = 0; i < static_cast<int>(db.lenses().size()); ++i)
+            if (db.lenses()[i].key == lensName) li = i;
+        e.cameraIndex = ci >= 0 ? ci : 0;
+        const auto compatible = db.lensesForCamera(e.cameraIndex);
+        if (li < 0 || std::find(compatible.begin(), compatible.end(), li) == compatible.end())
+            li = compatible.empty() ? 0 : compatible.front();
+        if (li != e.lensIndex || ci < 0) e.focalMm = db.lenses()[li].focalMin;
+        e.lensIndex = li;
+        const Lens& l = db.lenses()[li];
+        e.focalMm = std::clamp(e.focalMm, l.focalMin, std::max(l.focalMin, l.focalMax));
+    }
+    std::string error;
+    if (!db.saveLibrary(&error)) fl_alert("Impossibile salvare la libreria:\n%s", error.c_str());
+    properties_->showElement(canvas_->selected());
+    canvas_->redraw();
+    recompute();
+    if (const SceneElement* sp = scene_.shootPoint()) catalog_->open(sp->cameraIndex, sp->lensIndex);
 }
 
 void MainWindow::loadExampleScene() {
@@ -352,6 +420,18 @@ void MainWindow::loadExampleScene() {
 void MainWindow::menuCb(Fl_Widget* w, void* data) {
     auto* self = static_cast<MainWindow*>(w->window());
     const int action = static_cast<int>(reinterpret_cast<intptr_t>(data));
+    if (action >= kLocationBase) {
+        const auto& presets = locationPresets();
+        if (action - kLocationBase < static_cast<int>(presets.size())) {
+            loadLocation(self->scene_, presets[action - kLocationBase]);
+            self->canvas_->resetView();
+            self->canvas_->select(0);
+            self->properties_->showElement(0);
+            self->canvas_->redraw();
+            self->recompute();
+        }
+        return;
+    }
     switch (action) {
         case ActNew:
             self->scene_.clear();
@@ -404,6 +484,8 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
         case ActResetView: self->canvas_->resetView(); break;
         case ActLightMap: self->canvas_->setShowLightMap(!self->canvas_->showLightMap()); break;
         case ActCatalog: self->openCatalog(); break;
+        case ActPreview: self->openPreview(0); break;
+        case ActAnalyze: self->openPreview(1); break;
         case ActComputeAuto: self->setComputeMode(0); break;
         case ActComputeCpu: self->setComputeMode(1); break;
         case ActComputeGpu: self->setComputeMode(2); break;

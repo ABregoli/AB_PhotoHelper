@@ -8,6 +8,8 @@
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Menu_Bar.H>
 
+#include <functional>
+
 namespace ph {
 
 class DockPanel;
@@ -16,6 +18,7 @@ class PalettePanel;
 class PropertiesPanel;
 class ResultsPanel;
 class EquipmentCatalog;
+class ShotPreviewWindow;
 
 class MainWindow : public Fl_Double_Window {
 public:
@@ -26,6 +29,9 @@ public:
     void loadExampleScene();
     // Controlla gli aggiornamenti in background; silent = nessun messaggio se non ci sono novità.
     void checkForUpdates(bool silent);
+    // Apre l'anteprima dello scatto, o l'analisi di una foto già caricata.
+    void openPreviewWindow() { openPreview(0); }
+    void openPhoto(const std::string& path);
 
 private:
     void doLayout();
@@ -53,7 +59,12 @@ private:
     std::string statusText_;
     bool updateBusy_ = false;
     EquipmentCatalog* catalog_ = nullptr;
+    ShotPreviewWindow* preview_ = nullptr;
+    Recommendation lastRec_;
+    void openPreview(int tab);
+    void sceneModifiedExternally();
     void openCatalog();
+    void modifyLibrary(const std::function<void()>& op);
     void setComputeMode(int mode);
 };
 

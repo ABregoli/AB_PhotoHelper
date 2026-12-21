@@ -1,6 +1,17 @@
 #include "Equipment.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <ctime>
+#include <fstream>
+#include <sstream>
+#include <sys/stat.h>
+#ifdef _WIN32
+#  include <direct.h>
+#endif
 
 namespace ph {
 
@@ -43,6 +54,14 @@ constexpr double S8000 = 1.0 / 8000.0;
 }  // namespace
 
 EquipmentDatabase::EquipmentDatabase() {
+    loadBuiltins();
+    for (auto& c : cameras_) c.key = c.displayName();
+    for (auto& l : lenses_) l.key = l.name;
+    builtinCameras_ = cameras_;
+    builtinLenses_ = lenses_;
+}
+
+void EquipmentDatabase::loadBuiltins() {
     // brand, modello, innesto, formato, larghezza, altezza, MP, ISO base, ISO max, ISO usabile,
     // IBIS, stop IBIS, tempo min, sincro flash, video, prezzo
     cameras_ = {
@@ -119,9 +138,273 @@ EquipmentDatabase::EquipmentDatabase() {
     };
 }
 
-const EquipmentDatabase& EquipmentDatabase::instance() {
-    static const EquipmentDatabase db;
+EquipmentDatabase& EquipmentDatabase::edit() {
+    static EquipmentDatabase db;
+    static bool loaded = false;
+    if (!loaded) {
+        loaded = true;
+        db.loadLibrary();
+    }
     return db;
+}
+
+const EquipmentDatabase& EquipmentDatabase::instance() { return edit(); }
+
+// ------------------------------------------------------------------ libreria personalizzata
+
+std::string EquipmentDatabase::libraryDir() {
+    if (const char* env = std::getenv("PHOTOHELPER_LIBRARY_DIR")) return env;
+#ifdef _WIN32
+    const char* base = std::getenv("APPDATA");
+    return std::string(base ? base : ".") + "\\photoHelper";
+#else
+    const char* xdg = std::getenv("XDG_CONFIG_HOME");
+    if (xdg && *xdg) return std::string(xdg) + "/photoHelper";
+    const char* home = std::getenv("HOME");
+    return std::string(home ? home : ".") + "/.config/photoHelper";
+#endif
+}
+
+namespace {
+std::string clean(std::string s) {
+    for (auto& c : s)
+        if (c == '\t' || c == '\n' || c == '\r') c = ' ';
+    return s;
+}
+
+std::vector<std::string> split(const std::string& line) {
+    std::vector<std::string> parts;
+    std::string cur;
+    for (char c : line) {
+        if (c == '\t') {
+            parts.push_back(cur);
+            cur.clear();
+        } else if (c != '\r') {
+            cur += c;
+        }
+    }
+    parts.push_back(cur);
+    return parts;
+}
+
+bool makeDirs(const std::string& path) {
+    std::string cur;
+    for (size_t i = 0; i <= path.size(); ++i) {
+        if (i == path.size() || path[i] == '/' || path[i] == '\\') {
+            if (!cur.empty() && cur.back() != ':') {
+#ifdef _WIN32
+                _mkdir(cur.c_str());
+#else
+                mkdir(cur.c_str(), 0755);
+#endif
+            }
+        }
+        if (i < path.size()) cur += path[i];
+    }
+    struct stat st;
+    return stat(path.c_str(), &st) == 0;
+}
+
+std::string cameraLine(const Camera& c) {
+    std::ostringstream o;
+    o.precision(10);
+    o << "camera\t" << clean(c.key) << '\t' << (c.custom ? 1 : 0) << '\t' << clean(c.brand) << '\t' << clean(c.model)
+      << '\t' << static_cast<int>(c.mount) << '\t' << clean(c.sensorFormat) << '\t' << c.sensorWidthMm << '\t'
+      << c.sensorHeightMm << '\t' << c.megapixels << '\t' << c.baseIso << '\t' << c.maxIso << '\t' << c.usableIso << '\t'
+      << (c.ibis ? 1 : 0) << '\t' << c.ibisStops << '\t' << c.maxShutter << '\t' << c.flashSync << '\t' << clean(c.video)
+      << '\t' << c.priceEur << '\t' << clean(c.photoPath);
+    return o.str();
+}
+
+std::string lensLine(const Lens& l) {
+    std::ostringstream o;
+    o.precision(10);
+    o << "lens\t" << clean(l.key) << '\t' << (l.custom ? 1 : 0) << '\t' << clean(l.name) << '\t' << static_cast<int>(l.mount)
+      << '\t' << l.focalMin << '\t' << l.focalMax << '\t' << l.apertureWide << '\t' << l.apertureTele << '\t'
+      << l.apertureMin << '\t' << (l.stabilized ? 1 : 0) << '\t' << l.isStops << '\t' << l.minFocusM << '\t' << l.priceEur
+      << '\t' << clean(l.photoPath);
+    return o.str();
+}
+}  // namespace
+
+bool EquipmentDatabase::saveLibrary(std::string* error) const {
+    const std::string dir = libraryDir();
+    if (!makeDirs(dir)) {
+        if (error) *error = "impossibile creare la cartella " + dir;
+        return false;
+    }
+    const std::string path = dir + "/library.txt";
+    const std::string tmp = path + ".tmp";
+    {
+        std::ofstream out(tmp);
+        if (!out) {
+            if (error) *error = "impossibile scrivere " + path;
+            return false;
+        }
+        out << "photoHelper-library\t1\n";
+        for (const auto& c : cameras_)
+            if (c.custom || c.modified) out << cameraLine(c) << '\n';
+        for (const auto& l : lenses_)
+            if (l.custom || l.modified) out << lensLine(l) << '\n';
+        if (!out) {
+            if (error) *error = "errore di scrittura";
+            return false;
+        }
+    }
+    std::remove(path.c_str());
+    if (std::rename(tmp.c_str(), path.c_str()) != 0) {
+        if (error) *error = "impossibile salvare " + path;
+        return false;
+    }
+    return true;
+}
+
+bool EquipmentDatabase::loadLibrary(std::string* error) {
+    std::ifstream in(libraryDir() + "/library.txt");
+    if (!in) return true;  // nessuna personalizzazione
+    std::string line;
+    if (!std::getline(in, line) || line.rfind("photoHelper-library", 0) != 0) {
+        if (error) *error = "file della libreria non valido";
+        return false;
+    }
+    try {
+        while (std::getline(in, line)) {
+            const auto p = split(line);
+            if (p[0] == "camera" && p.size() >= 20) {
+                Camera c{p[3], p[4], static_cast<Mount>(std::clamp(std::stoi(p[5]), 0, kMountCount - 1)), p[6],
+                         std::stod(p[7]), std::stod(p[8]), std::stod(p[9]), std::stoi(p[10]), std::stoi(p[11]),
+                         std::stoi(p[12]), p[13] == "1", std::stod(p[14]), std::stod(p[15]), std::stod(p[16]), p[17],
+                         std::stoi(p[18])};
+                c.photoPath = p[19];
+                c.key = p[1];
+                c.custom = p[2] == "1";
+                if (c.custom) {
+                    cameras_.push_back(c);
+                } else {
+                    for (auto& b : cameras_)
+                        if (b.key == c.key) {
+                            c.modified = true;
+                            b = c;
+                        }
+                }
+            } else if (p[0] == "lens" && p.size() >= 15) {
+                Lens l{p[3], static_cast<Mount>(std::clamp(std::stoi(p[4]), 0, kMountCount - 1)), std::stod(p[5]),
+                       std::stod(p[6]), std::stod(p[7]), std::stod(p[8]), std::stod(p[9]), p[10] == "1",
+                       std::stod(p[11]), std::stod(p[12]), std::stoi(p[13])};
+                l.photoPath = p[14];
+                l.key = p[1];
+                l.custom = p[2] == "1";
+                if (l.custom) {
+                    lenses_.push_back(l);
+                } else {
+                    for (auto& b : lenses_)
+                        if (b.key == l.key) {
+                            l.modified = true;
+                            b = l;
+                        }
+                }
+            }
+        }
+    } catch (const std::exception&) {
+        if (error) *error = "dati non validi nella libreria";
+        return false;
+    }
+    ++revision_;
+    return true;
+}
+
+std::string EquipmentDatabase::importPhoto(const std::string& source, const std::string& baseName, std::string* error) {
+    const std::string dir = libraryDir() + "/photos";
+    if (!makeDirs(dir)) {
+        if (error) *error = "impossibile creare " + dir;
+        return "";
+    }
+    std::string ext = source.substr(source.find_last_of('.') == std::string::npos ? source.size() : source.find_last_of('.'));
+    for (auto& ch : ext) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    std::string name;
+    for (char ch : baseName) name += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
+    const std::string dest = dir + "/" + name + "_" + std::to_string(std::time(nullptr)) + ext;
+    std::ifstream in(source, std::ios::binary);
+    std::ofstream out(dest, std::ios::binary);
+    if (!in || !out) {
+        if (error) *error = "impossibile copiare la foto";
+        return "";
+    }
+    out << in.rdbuf();
+    return dest;
+}
+
+bool EquipmentDatabase::reload(std::string* error) {
+    cameras_ = builtinCameras_;
+    lenses_ = builtinLenses_;
+    ++revision_;
+    return loadLibrary(error);
+}
+
+int EquipmentDatabase::addCamera(Camera c) {
+    c.custom = true;
+    c.modified = false;
+    c.key = c.displayName();
+    cameras_.push_back(c);
+    ++revision_;
+    return static_cast<int>(cameras_.size()) - 1;
+}
+
+int EquipmentDatabase::addLens(Lens l) {
+    l.custom = true;
+    l.modified = false;
+    l.key = l.name;
+    lenses_.push_back(l);
+    ++revision_;
+    return static_cast<int>(lenses_.size()) - 1;
+}
+
+void EquipmentDatabase::updateCamera(int i, const Camera& c) {
+    if (i < 0 || i >= static_cast<int>(cameras_.size())) return;
+    Camera n = c;
+    n.custom = cameras_[i].custom;
+    n.key = n.custom ? n.displayName() : cameras_[i].key;
+    n.modified = !n.custom;
+    cameras_[i] = n;
+    ++revision_;
+}
+
+void EquipmentDatabase::updateLens(int i, const Lens& l) {
+    if (i < 0 || i >= static_cast<int>(lenses_.size())) return;
+    Lens n = l;
+    n.custom = lenses_[i].custom;
+    n.key = n.custom ? n.name : lenses_[i].key;
+    n.modified = !n.custom;
+    lenses_[i] = n;
+    ++revision_;
+}
+
+bool EquipmentDatabase::removeCamera(int i) {
+    if (i < 0 || i >= static_cast<int>(cameras_.size()) || !cameras_[i].custom) return false;
+    cameras_.erase(cameras_.begin() + i);
+    ++revision_;
+    return true;
+}
+
+bool EquipmentDatabase::removeLens(int i) {
+    if (i < 0 || i >= static_cast<int>(lenses_.size()) || !lenses_[i].custom) return false;
+    lenses_.erase(lenses_.begin() + i);
+    ++revision_;
+    return true;
+}
+
+void EquipmentDatabase::restoreCamera(int i) {
+    if (i < 0 || i >= static_cast<int>(cameras_.size()) || cameras_[i].custom) return;
+    for (const auto& b : builtinCameras_)
+        if (b.key == cameras_[i].key) cameras_[i] = b;
+    ++revision_;
+}
+
+void EquipmentDatabase::restoreLens(int i) {
+    if (i < 0 || i >= static_cast<int>(lenses_.size()) || lenses_[i].custom) return;
+    for (const auto& b : builtinLenses_)
+        if (b.key == lenses_[i].key) lenses_[i] = b;
+    ++revision_;
 }
 
 std::vector<int> EquipmentDatabase::lensesForCamera(int cameraIndex) const {

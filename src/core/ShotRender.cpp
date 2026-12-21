@@ -1,0 +1,485 @@
+#include "ShotRender.h"
+
+#include "Equipment.h"
+
+#include <algorithm>
+#include <cmath>
+#include <random>
+#include <thread>
+
+namespace ph {
+
+namespace {
+constexpr double kPi = 3.14159265358979323846;
+
+struct V3 {
+    double x, y, z;
+};
+V3 operator+(V3 a, V3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+V3 operator-(V3 a, V3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+V3 operator*(V3 a, double k) { return {a.x * k, a.y * k, a.z * k}; }
+double dot(V3 a, V3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+double len(V3 a) { return std::sqrt(dot(a, a)); }
+V3 norm(V3 a) {
+    const double l = len(a);
+    return l > 0 ? a * (1.0 / l) : a;
+}
+
+enum class Layer { Background, Subject, Other };
+
+struct Hit {
+    double t = 1e30;
+    V3 n{0, 0, 1};
+    V3 albedo{0.5, 0.5, 0.5};
+    V3 emission{0, 0, 0};
+    Layer layer = Layer::Background;
+};
+
+// Piano verticale rettangolare: centro (cx, cy), direzione normale ang, larghezza w, da z0 a z1.
+void hitPanel(const V3& o, const V3& d, double cx, double cy, double ang, double w, double z0, double z1, Hit& h,
+              V3 albedo, V3 emission, bool twoSided, Layer layer) {
+    const V3 n{std::cos(ang), std::sin(ang), 0};
+    const double denom = dot(d, n);
+    if (std::fabs(denom) < 1e-6) return;
+    const double t = dot(V3{cx, cy, 0} - o, n) / denom;
+    if (t <= 0.05 || t >= h.t) return;
+    const V3 p = o + d * t;
+    const V3 tangent{-n.y, n.x, 0};
+    const double u = dot(p - V3{cx, cy, 0}, tangent);
+    if (std::fabs(u) > w / 2 || p.z < z0 || p.z > z1) return;
+    const bool front = denom < 0;
+    h.t = t;
+    h.n = front ? n : n * -1;
+    h.albedo = albedo;
+    h.emission = (front || twoSided) ? emission : V3{0, 0, 0};
+    h.layer = layer;
+}
+
+// Cilindro verticale.
+void hitCylinder(const V3& o, const V3& d, double cx, double cy, double r, double z0, double z1, Hit& h, V3 albedo,
+                 Layer layer) {
+    const double ox = o.x - cx, oy = o.y - cy;
+    const double a = d.x * d.x + d.y * d.y, b = 2 * (ox * d.x + oy * d.y), c = ox * ox + oy * oy - r * r;
+    const double disc = b * b - 4 * a * c;
+    if (a < 1e-9 || disc < 0) return;
+    const double t = (-b - std::sqrt(disc)) / (2 * a);
+    if (t <= 0.05 || t >= h.t) return;
+    const V3 p = o + d * t;
+    if (p.z < z0 || p.z > z1) return;
+    h.t = t;
+    h.n = norm(V3{p.x - cx, p.y - cy, 0});
+    h.albedo = albedo;
+    h.emission = {0, 0, 0};
+    h.layer = layer;
+}
+
+void hitSphere(const V3& o, const V3& d, V3 c, double r, Hit& h, V3 albedo, Layer layer) {
+    const V3 oc = o - c;
+    const double b = dot(oc, d), cc = dot(oc, oc) - r * r;
+    const double disc = b * b - cc;
+    if (disc < 0) return;
+    const double t = -b - std::sqrt(disc);
+    if (t <= 0.05 || t >= h.t) return;
+    h.t = t;
+    h.n = norm(o + d * t - c);
+    h.albedo = albedo;
+    h.emission = {0, 0, 0};
+    h.layer = layer;
+}
+
+struct LightSrc {
+    V3 pos;
+    double angle;
+    double lux1m;  // per le luci flash: equivalente a 1/125 s
+    bool flash;
+    V3 color;
+};
+
+bool isOutdoor(const std::string& loc) {
+    return loc == "campo_sole" || loc == "campo_tramonto" || loc == "bosco" || loc == "spiaggia" || loc == "citta_notte";
+}
+
+double srgbEncode(double v) {
+    v = std::clamp(v, 0.0, 1.0);
+    return v <= 0.0031308 ? 12.92 * v : 1.055 * std::pow(v, 1 / 2.4) - 0.055;
+}
+
+// Curva a S della fotocamera (su valori sRGB 0..1).
+double sCurve(double v) {
+    v = std::clamp(v, 0.0, 1.0);
+    return v + 0.18 * v * (1 - v) * (2 * v - 1) * 2.2;
+}
+
+// Sfocatura a box con raggio variabile per pixel (tabella delle somme).
+void variableBlur(std::vector<double>& img, int w, int h, const std::vector<float>& radius) {
+    std::vector<double> sat(static_cast<size_t>(w + 1) * (h + 1) * 3, 0.0);
+    auto S = [&](int x, int y, int c) -> double& { return sat[(static_cast<size_t>(y) * (w + 1) + x) * 3 + c]; };
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            for (int c = 0; c < 3; ++c)
+                S(x + 1, y + 1, c) = img[(static_cast<size_t>(y) * w + x) * 3 + c] + S(x, y + 1, c) + S(x + 1, y, c) - S(x, y, c);
+    std::vector<double> out(img.size());
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            const int r = static_cast<int>(radius[static_cast<size_t>(y) * w + x] + 0.5f);
+            const int x0 = std::max(0, x - r), x1 = std::min(w, x + r + 1), y0 = std::max(0, y - r), y1 = std::min(h, y + r + 1);
+            const double area = double(x1 - x0) * (y1 - y0);
+            for (int c = 0; c < 3; ++c)
+                out[(static_cast<size_t>(y) * w + x) * 3 + c] = (S(x1, y1, c) - S(x0, y1, c) - S(x1, y0, c) + S(x0, y0, c)) / area;
+        }
+    img.swap(out);
+}
+
+// Mosso orizzontale sui pixel indicati dalla maschera.
+void motionBlur(std::vector<double>& img, int w, int h, const std::vector<uint8_t>& mask, int radius) {
+    if (radius < 1) return;
+    std::vector<double> out = img;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x) {
+            if (!mask[static_cast<size_t>(y) * w + x]) continue;
+            double acc[3] = {0, 0, 0};
+            int n = 0;
+            for (int k = -radius; k <= radius; ++k) {
+                const int xx = std::clamp(x + k, 0, w - 1);
+                for (int c = 0; c < 3; ++c) acc[c] += img[(static_cast<size_t>(y) * w + xx) * 3 + c];
+                ++n;
+            }
+            for (int c = 0; c < 3; ++c) out[(static_cast<size_t>(y) * w + x) * 3 + c] = acc[c] / n;
+        }
+    img.swap(out);
+}
+}  // namespace
+
+void kelvinToRgb(double kelvin, double rgb[3]) {
+    // Approssimazione del corpo nero (Tanner Helland), convertita in lineare e normalizzata sul verde.
+    const double t = std::clamp(kelvin, 1500.0, 15000.0) / 100.0;
+    double r, g, b;
+    if (t <= 66) {
+        r = 255;
+        g = 99.4708025861 * std::log(t) - 161.1195681661;
+        b = t <= 19 ? 0 : 138.5177312231 * std::log(t - 10) - 305.0447927307;
+    } else {
+        r = 329.698727446 * std::pow(t - 60, -0.1332047592);
+        g = 288.1221695283 * std::pow(t - 60, -0.0755148492);
+        b = 255;
+    }
+    auto lin = [](double v) { return std::pow(std::clamp(v, 1.0, 255.0) / 255.0, 2.2); };
+    rgb[0] = lin(r);
+    rgb[1] = lin(g);
+    rgb[2] = lin(b);
+    const double gnorm = rgb[1];
+    for (int i = 0; i < 3; ++i) rgb[i] /= gnorm;
+}
+
+RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H) {
+    RenderedShot out;
+    out.width = W;
+    out.height = H;
+    const SceneElement* sp = scene.shootPoint();
+    if (!sp || W <= 0 || H <= 0) return out;
+    const auto& db = EquipmentDatabase::instance();
+    const Camera& cam = db.cameras()[sp->cameraIndex];
+    const Lens& lens = db.lenses()[sp->lensIndex];
+    const double focal = std::clamp(sp->focalMm, lens.focalMin, std::max(lens.focalMin, lens.focalMax));
+
+    // Soggetto principale (per la messa a fuoco e l'altezza della fotocamera).
+    const SceneElement* subject = nullptr;
+    double best = 1e30;
+    for (const auto& e : scene.elements())
+        if (e.info().category == ElementCategory::Subject) {
+            const double d = std::hypot(e.x - sp->x, e.y - sp->y);
+            if (d < best) best = d, subject = &e;
+        }
+    const bool product = subject && subject->kind == ElementKind::Product;
+    const double camZ = product ? 1.1 : 1.5;
+    const V3 origin{sp->x, sp->y, camZ};
+    const double yaw = sp->angleDeg * kPi / 180;
+    V3 target = subject ? V3{subject->x, subject->y, product ? 0.88 : 1.45} : V3{sp->x + std::cos(yaw) * 3, sp->y + std::sin(yaw) * 3, camZ};
+    // La fotocamera guarda nella sua direzione; l'inclinazione verticale punta al soggetto.
+    const double horiz = std::max(0.3, std::hypot(target.x - origin.x, target.y - origin.y));
+    const double pitch = subject ? std::atan2(target.z - origin.z, horiz) : 0;
+    const V3 fwd = norm(V3{std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)});
+    const V3 right = norm(V3{-std::sin(yaw), std::cos(yaw), 0});
+    const V3 up{fwd.y * right.z - fwd.z * right.y, fwd.z * right.x - fwd.x * right.z, fwd.x * right.y - fwd.y * right.x};
+    const double halfW = cam.sensorWidthMm / 2 / focal;
+    const double halfH = halfW * H / W;
+    const double focusDist = subject ? std::max(lens.minFocusM, len(target - origin)) : 3.0;
+
+    // Luci.
+    std::vector<LightSrc> lights;
+    for (const auto& e : scene.elements()) {
+        const auto& info = e.info();
+        if (!info.emitsLight) continue;
+        const double p = std::clamp(e.powerPct, 1.0, 100.0) / 100.0;
+        LightSrc l;
+        l.pos = {e.x, e.y, e.kind == ElementKind::Window ? 1.5 : e.kind == ElementKind::Monitor ? 1.0 : 1.8};
+        l.angle = e.angleDeg * kPi / 180;
+        l.flash = info.isFlash;
+        l.lux1m = info.isFlash ? e.guideNumber * e.guideNumber * p * 2.5 * 125.0 : e.outputLux1m * p;
+        double c[3];
+        kelvinToRgb(info.isFlash ? 5500 : e.colorTempK, c);
+        l.color = {c[0], c[1], c[2]};
+        lights.push_back(l);
+    }
+    const double ambLux = scene.ambientLuxValue();
+    double ambC[3];
+    kelvinToRgb(scene.ambientKelvin(), ambC);
+    const bool outdoor = isOutdoor(scene.location);
+
+    // Esposizione: lux che le impostazioni rendono come grigio medio.
+    const double evSet = std::log2(st.aperture * st.aperture / st.shutterS) - std::log2(st.iso / 100.0);
+    const double luxCorrect = 2.5 * std::pow(2.0, evSet);
+    const bool flashFires = scene.goal != ShootGoal::Video;
+
+    std::vector<double> lin(static_cast<size_t>(W) * H * 3);
+    std::vector<float> depth(static_cast<size_t>(W) * H);
+    std::vector<uint8_t> subjectMask(static_cast<size_t>(W) * H);
+    auto renderRows = [&](int yStart, int yStep) {
+        for (int py = yStart; py < H; py += yStep) {
+            for (int px = 0; px < W; ++px) {
+                const double u = (2.0 * (px + 0.5) / W - 1) * halfW, v = (1 - 2.0 * (py + 0.5) / H) * halfH;
+                const V3 d = norm(fwd + right * u + up * v);
+                Hit h;
+                // Pavimento.
+                if (d.z < -1e-4) {
+                    const double t = -origin.z / d.z;
+                    if (t < h.t) {
+                        h.t = t;
+                        h.n = {0, 0, 1};
+                        h.albedo = outdoor ? (scene.location == "spiaggia" ? V3{0.55, 0.48, 0.36} : V3{0.16, 0.26, 0.1})
+                                           : V3{0.3, 0.28, 0.26};
+                        if (scene.location == "studio") h.albedo = {0.35, 0.35, 0.36};
+                        if (scene.location == "citta_notte") h.albedo = {0.12, 0.12, 0.13};
+                    }
+                }
+                for (const auto& e : scene.elements()) {
+                    const double ang = e.angleDeg * kPi / 180;
+                    const auto& info = e.info();
+                    switch (e.kind) {
+                        case ElementKind::Backdrop:
+                            hitPanel(origin, d, e.x, e.y, ang, info.widthM, 0, 2.7, h, {0.5, 0.5, 0.52}, {0, 0, 0}, true, Layer::Background);
+                            break;
+                        case ElementKind::GreenScreen:
+                            hitPanel(origin, d, e.x, e.y, ang, info.widthM, 0, 2.4, h, {0.1, 0.55, 0.15}, {0, 0, 0}, true, Layer::Background);
+                            break;
+                        case ElementKind::Person:
+                        case ElementKind::Group: {
+                            const int n = e.kind == ElementKind::Group ? 4 : 1;
+                            for (int k = 0; k < n; ++k) {
+                                const double off = n == 1 ? 0 : (k - 1.5) * 0.5;
+                                const double cx = e.x - std::sin(ang) * off, cy = e.y + std::cos(ang) * off;
+                                // Figura stilizzata: gambe, busto, braccia, collo e testa.
+                                const double sx = -std::sin(ang), sy = std::cos(ang);
+                                const V3 cloth{0.2, 0.32, 0.5}, trousers{0.12, 0.12, 0.16}, skin{0.62, 0.45, 0.36};
+                                hitCylinder(origin, d, cx + sx * 0.09, cy + sy * 0.09, 0.075, 0, 0.88, h, trousers, Layer::Subject);
+                                hitCylinder(origin, d, cx - sx * 0.09, cy - sy * 0.09, 0.075, 0, 0.88, h, trousers, Layer::Subject);
+                                hitCylinder(origin, d, cx, cy, 0.17, 0.85, 1.42, h, cloth, Layer::Subject);
+                                hitSphere(origin, d, {cx + sx * 0.12, cy + sy * 0.12, 1.39}, 0.09, h, cloth, Layer::Subject);
+                                hitSphere(origin, d, {cx - sx * 0.12, cy - sy * 0.12, 1.39}, 0.09, h, cloth, Layer::Subject);
+                                hitCylinder(origin, d, cx + sx * 0.23, cy + sy * 0.23, 0.05, 0.82, 1.4, h, cloth, Layer::Subject);
+                                hitCylinder(origin, d, cx - sx * 0.23, cy - sy * 0.23, 0.05, 0.82, 1.4, h, cloth, Layer::Subject);
+                                hitCylinder(origin, d, cx, cy, 0.05, 1.4, 1.53, h, skin, Layer::Subject);
+                                hitSphere(origin, d, {cx, cy, 1.61}, 0.11, h, skin, Layer::Subject);
+                                // Capelli: calotta spostata dietro e in alto rispetto al viso.
+                                const double fx = std::cos(ang), fy = std::sin(ang);
+                                hitSphere(origin, d, {cx - fx * 0.025, cy - fy * 0.025, 1.635}, 0.112, h, {0.09, 0.06, 0.04}, Layer::Subject);
+                            }
+                            break;
+                        }
+                        case ElementKind::Product:
+                            hitCylinder(origin, d, e.x, e.y, 0.45, 0, 0.75, h, {0.45, 0.36, 0.28}, Layer::Other);
+                            hitCylinder(origin, d, e.x, e.y, 0.1, 0.75, 1.0, h, {0.7, 0.15, 0.12}, Layer::Subject);
+                            break;
+                        case ElementKind::Diffuser:
+                            hitPanel(origin, d, e.x, e.y, ang, info.widthM, 0.6, 1.9, h, {0.85, 0.85, 0.85}, {0, 0, 0}, true, Layer::Other);
+                            break;
+                        case ElementKind::Reflector:
+                            hitPanel(origin, d, e.x, e.y, ang, info.widthM, 0.5, 1.4, h, {0.9, 0.9, 0.92}, {0, 0, 0}, true, Layer::Other);
+                            break;
+                        case ElementKind::BlackFlag:
+                            hitPanel(origin, d, e.x, e.y, ang, info.widthM, 0.8, 1.6, h, {0.03, 0.03, 0.03}, {0, 0, 0}, true, Layer::Other);
+                            break;
+                        default:
+                            if (info.emitsLight) {
+                                // Superficie luminosa della luce: emissione in lux equivalenti.
+                                const double p = std::clamp(e.powerPct, 1.0, 100.0) / 100.0;
+                                double c[3];
+                                kelvinToRgb(e.colorTempK, c);
+                                const double em = (info.isFlash ? 0.0 : e.outputLux1m * p * 0.6) + ambLux * 0.2;
+                                const double z0 = e.kind == ElementKind::Window ? 0.9 : 1.4;
+                                const double z1 = e.kind == ElementKind::Window ? 2.2 : 2.2;
+                                hitPanel(origin, d, e.x, e.y, ang, std::max(0.3, info.widthM), z0, z1, h, {0.1, 0.1, 0.1},
+                                         {c[0] * em, c[1] * em, c[2] * em}, false, Layer::Other);
+                            }
+                            break;
+                    }
+                }
+                V3 color;
+                double dist;
+                if (h.t >= 1e29) {
+                    // Cielo o parete di fondo.
+                    dist = 60;
+                    if (outdoor) {
+                        const double k = std::clamp(d.z * 2, 0.0, 1.0);
+                        const double sky = ambLux * (0.9 + 0.6 * k);
+                        color = V3{ambC[0] * (0.75 - 0.2 * k), ambC[1] * (0.85 - 0.1 * k), ambC[2] * (1.1 + 0.2 * k)} * sky;
+                    } else {
+                        color = V3{ambC[0], ambC[1], ambC[2]} * (ambLux * 0.35);
+                        dist = 8;
+                    }
+                } else {
+                    dist = h.t;
+                    const V3 p = origin + d * h.t;
+                    // Luce ambiente: più dall'alto che dal basso.
+                    const double ambK = ambLux * (0.55 + 0.45 * std::max(0.0, h.n.z)) * (outdoor ? 1.0 : 0.8);
+                    V3 light{ambC[0] * ambK, ambC[1] * ambK, ambC[2] * ambK};
+                    for (const auto& l : lights) {
+                        if (l.flash && !flashFires) continue;
+                        V3 L = l.pos - p;
+                        const double dl = std::max(0.3, len(L));
+                        L = L * (1.0 / dl);
+                        const double ndl = std::max(0.0, dot(h.n, L));
+                        const V3 ldir{std::cos(l.angle), std::sin(l.angle), 0};
+                        const double f = -dot(L, ldir);
+                        const double dir = f > 0 ? 0.25 + 0.75 * f : 0.03;
+                        double lux = l.lux1m * dir * ndl / (dl * dl);
+                        if (l.flash) lux *= (1.0 / 125) / st.shutterS;  // il flash non dipende dal tempo
+                        light = light + l.color * lux;
+                    }
+                    color = {h.albedo.x * light.x + h.emission.x, h.albedo.y * light.y + h.emission.y,
+                             h.albedo.z * light.z + h.emission.z};
+                }
+                const size_t i = static_cast<size_t>(py) * W + px;
+                // Lineare del sensore: 0.18 = grigio medio correttamente esposto.
+                lin[i * 3 + 0] = color.x / luxCorrect;
+                lin[i * 3 + 1] = color.y / luxCorrect;
+                lin[i * 3 + 2] = color.z / luxCorrect;
+                depth[i] = static_cast<float>(dist);
+                subjectMask[i] = h.layer == Layer::Subject ? 1 : 0;
+            }
+        }
+    };
+    const unsigned threads = std::max(1u, std::min(8u, std::thread::hardware_concurrency()));
+    std::vector<std::thread> pool;
+    for (unsigned t = 0; t < threads; ++t) pool.emplace_back(renderRows, static_cast<int>(t), static_cast<int>(threads));
+    for (auto& th : pool) th.join();
+
+    // Profondità di campo: diametro del circolo di confusione in pixel.
+    const double fMm = focal, s = focusDist * 1000;
+    std::vector<float> radius(depth.size());
+    double maxR = 0;
+    for (size_t i = 0; i < depth.size(); ++i) {
+        const double dmm = depth[i] * 1000.0;
+        const double cocMm = (fMm * fMm / (st.aperture * (s - fMm))) * std::fabs(dmm - s) / dmm;
+        const double r = std::min(25.0, cocMm / cam.sensorWidthMm * W / 2);
+        radius[i] = static_cast<float>(r);
+        maxR = std::max(maxR, r);
+    }
+    if (maxR > 0.6) variableBlur(lin, W, H, radius);
+
+    // Mosso del soggetto e della fotocamera.
+    const bool flashUsed = flashFires && std::any_of(lights.begin(), lights.end(), [](const LightSrc& l) { return l.flash; });
+    if (subject && subject->motion != Motion::Still && !flashUsed) {
+        const double limit = subject->motion == Motion::Slow ? 1.0 / 250 : subject->motion == Motion::Fast ? 1.0 / 500 : 1.0 / 1000;
+        if (st.shutterS > limit) {
+            const int r = std::min(30, static_cast<int>(2 * st.shutterS / limit));
+            motionBlur(lin, W, H, subjectMask, r);
+            out.notes.push_back("Soggetto mosso: il tempo è più lungo di " + SettingsEngine::formatShutter(limit) + ".");
+        }
+    }
+    if (!sp->tripod) {
+        double stab = cam.ibis ? cam.ibisStops : 0;
+        if (lens.stabilized) stab = std::max(stab, lens.isStops);
+        const double handheld = (1.0 / (focal * cam.cropFactor())) * std::pow(2.0, std::min(stab, 4.0));
+        if (st.shutterS > handheld * 1.5) {
+            std::vector<uint8_t> all(subjectMask.size(), 1);
+            motionBlur(lin, W, H, all, std::min(20, static_cast<int>(st.shutterS / handheld)));
+            out.notes.push_back("Foto mossa: tempo troppo lungo a mano libera.");
+        }
+    }
+
+    // Rumore del sensore (dipende dagli ISO rispetto alla soglia pulita della fotocamera).
+    std::mt19937 rng(12345);
+    std::normal_distribution<double> gauss(0.0, 1.0);
+    const double gain = st.iso / static_cast<double>(cam.baseIso);
+    const double readNoise = 0.0015 * gain * std::sqrt(1600.0 / std::max(400, cam.usableIso));
+    std::vector<double> noise(lin.size());
+    for (size_t i = 0; i < lin.size(); ++i) {
+        const double shot = std::sqrt(std::max(0.0, lin[i]) * 0.0004 * gain);
+        noise[i] = gauss(rng) * (readNoise + shot);
+    }
+
+    // Bilanciamento del bianco: si divide per il colore della sorgente scelta.
+    auto wbGains = [](int k, double g[3]) {
+        double c[3];
+        kelvinToRgb(k, c);
+        for (int i = 0; i < 3; ++i) g[i] = 1.0 / c[i];
+    };
+    double wbJ[3], wbR[3];
+    wbGains(st.whiteBalanceK, wbJ);
+    wbGains(st.rawWhiteBalanceK > 0 ? st.rawWhiteBalanceK : st.whiteBalanceK, wbR);
+    const double rawGain = std::pow(2.0, st.rawExposureEv);
+
+    out.raw.resize(lin.size());
+    out.jpeg.resize(lin.size());
+    size_t clipJ = 0, clipR = 0;
+    // JPEG: riduzione rumore (media 3x3) prima della curva.
+    for (int y = 0; y < H; ++y)
+        for (int x = 0; x < W; ++x) {
+            const size_t i = (static_cast<size_t>(y) * W + x) * 3;
+            double nr[3] = {0, 0, 0};
+            int n = 0;
+            for (int dy = -1; dy <= 1; ++dy)
+                for (int dx = -1; dx <= 1; ++dx) {
+                    const int xx = std::clamp(x + dx, 0, W - 1), yy = std::clamp(y + dy, 0, H - 1);
+                    const size_t j = (static_cast<size_t>(yy) * W + xx) * 3;
+                    for (int c = 0; c < 3; ++c) nr[c] += noise[j + c];
+                    ++n;
+                }
+            double jl[3], rl[3];
+            bool jc = false, rc = false;
+            for (int c = 0; c < 3; ++c) {
+                // Il sensore satura a 2.0 (circa 1 stop sopra il bianco del JPEG).
+                const double sensor = std::min(2.0, std::max(0.0, lin[i + c] + noise[i + c] * 0.4));
+                const double sensorNr = std::min(2.0, std::max(0.0, lin[i + c] + nr[c] / n * 0.4));
+                jl[c] = sensorNr * wbJ[c];
+                rl[c] = sensor * wbR[c] * rawGain;
+                if (jl[c] > 1.0) jc = true;
+                if (lin[i + c] >= 2.0) rc = true;
+            }
+            clipJ += jc;
+            clipR += rc;
+            // JPEG: saturazione +15%, curva a S, gamma sRGB, taglio a 1.
+            const double lumJ = 0.2126 * jl[0] + 0.7152 * jl[1] + 0.0722 * jl[2];
+            for (int c = 0; c < 3; ++c) {
+                const double sat = lumJ + (jl[c] - lumJ) * 1.15;
+                out.jpeg[i + c] = static_cast<uint8_t>(std::lround(sCurve(srgbEncode(sat)) * 255));
+                // RAW: curva logaritmica piatta che mostra anche le alte luci fino alla saturazione.
+                // Sviluppo neutro: gamma sRGB senza curva a S, con una spalla morbida che comprime
+                // in 0.7..1 le alte luci fino alla saturazione del sensore (circa +1 stop).
+                const double x = std::max(0.0, rl[c]);
+                const double shoulder = x < 0.7 ? x : 0.7 + 0.3 * (1 - std::exp(-(x - 0.7) / 0.45));
+                out.raw[i + c] = static_cast<uint8_t>(std::lround(std::clamp(srgbEncode(shoulder), 0.0, 1.0) * 255));
+            }
+        }
+    out.clippedJpegPct = 100.0 * clipJ / (static_cast<double>(W) * H);
+    out.clippedRawPct = 100.0 * clipR / (static_cast<double>(W) * H);
+    if (out.clippedJpegPct > 1 && out.clippedRawPct < out.clippedJpegPct * 0.5)
+        out.notes.push_back("Il JPEG ha alte luci bruciate che nel RAW sono ancora recuperabili.");
+    if (out.clippedRawPct > 1) out.notes.push_back("Alte luci bruciate anche nel RAW: riduci l'esposizione o la potenza delle luci.");
+
+    // Nitidezza del JPEG (maschera di contrasto leggera).
+    std::vector<uint8_t> sharp = out.jpeg;
+    for (int y = 1; y < H - 1; ++y)
+        for (int x = 1; x < W - 1; ++x)
+            for (int c = 0; c < 3; ++c) {
+                const size_t i = (static_cast<size_t>(y) * W + x) * 3 + c;
+                const int blur = (out.jpeg[i - 3] + out.jpeg[i + 3] + out.jpeg[i - static_cast<size_t>(W) * 3] +
+                                  out.jpeg[i + static_cast<size_t>(W) * 3]) / 4;
+                sharp[i] = static_cast<uint8_t>(std::clamp(out.jpeg[i] + (out.jpeg[i] - blur) * 6 / 10, 0, 255));
+            }
+    out.jpeg.swap(sharp);
+    return out;
+}
+
+}  // namespace ph

@@ -35,10 +35,34 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
 - **Elaborazione su GPU** (menu *Elaborazione*): Automatica, Solo CPU o GPU (OpenCL). OpenCL viene
   caricato a runtime dai driver della scheda video: se manca, l'app usa la CPU senza errori.
   CPU e GPU eseguono lo stesso codice (`src/ai/ComputeKernels.cl.h`).
+- **Libreria modificabile**: nel catalogo si aggiungono, duplicano, modificano ed eliminano fotocamere e
+  obiettivi con una scheda dei parametri (sensore, ISO, stabilizzazione, tempi, focale, apertura,
+  prezzo...) e una foto personalizzata (PNG, JPEG, BMP, GIF). Le modifiche sono salvate in
+  `library.txt` nella cartella utente (`%APPDATA%\photoHelper` su Windows, `~/.config/photoHelper` su
+  Linux) e le voci di serie modificate si possono ripristinare.
+- **Ambienti** (menu *File → Nuova scena da ambiente* o pannello Caratteristiche): studio, campo al sole
+  e al tramonto, bosco, spiaggia, chiesa, interno casa di giorno e di sera, cantina, ufficio, palestra,
+  teatro, concerto, matrimonio, città di notte. Ogni ambiente imposta luce ambiente e temperatura colore
+  e prepara una scena tipica.
+- **Anteprima dello scatto** (menu *Scatto*, Ctrl+R): la scena vista dal punto di scatto, con le
+  impostazioni consigliate o scelte a mano. Si vede il **JPEG della fotocamera** (curva, saturazione,
+  riduzione rumore, nitidezza, alte luci tagliate), il **RAW** con sviluppo neutro (circa 1 stop in più
+  nelle alte luci, esposizione e bianco correggibili dopo lo scatto) oppure i due affiancati con un
+  divisore trascinabile. Simula profondità di campo, mosso, rumore ISO e dominanti di colore.
+  È una ricostruzione 3D semplificata (figure e pannelli stilizzati), non un rendering fotorealistico.
+- **Analisi di una foto scattata** (menu *Scatto*, Ctrl+I, oppure `photoHelper foto.jpg`): carica un
+  JPEG, PNG, BMP o un RAW (CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF, PEF...; del RAW si analizza
+  l'anteprima JPEG incorporata), legge gli EXIF e misura esposizione, alte luci e ombre bruciate,
+  contrasto, dominante di colore, nitidezza e rumore. Propone le impostazioni per lo scatto successivo e
+  le modifiche all'attrezzatura (potenza o distanza della luce principale, riflettori, diffusori,
+  bilanciamento del bianco). *Applica le modifiche alla scena* aggiorna il piano; *Simula con le
+  impostazioni della foto* rifà l'anteprima con diaframma, tempo e ISO letti dagli EXIF.
 - **Salvataggio/apertura** delle scene (`.phs`).
 
 ![Mappa della luce](docs/mappa-luce.png)
 ![Catalogo](docs/catalogo.png)
+![Anteprima dello scatto: RAW e JPEG affiancati](docs/anteprima.png)
+![Analisi di una foto scattata](docs/analisi.png)
 - **Aggiornamento dall'applicazione**: menu *Aiuto → Controlla aggiornamenti* (e controllo silenzioso
   all'avvio). Scarica l'eseguibile della nuova release da GitHub e lo sostituisce, poi riavvia.
 
@@ -110,8 +134,10 @@ gli stessi comandi della sezione Linux. Con Visual Studio: `vcpkg install fltk` 
 ## Struttura
 
 ```
-src/core/     Equipment (database), Scene (modello e salvataggio), Updater (aggiornamenti)
+src/core/     Equipment (database e libreria), Scene (modello e salvataggio), Locations (ambienti),
+              ShotRender (anteprima RAW/JPEG), PhotoAnalysis (EXIF e analisi foto), Updater
 src/ai/       SettingsEngine (motore AI)
-src/ui/       MainWindow, DockPanel, PalettePanel, SceneCanvas, PropertiesPanel, ResultsPanel
+src/ui/       MainWindow, DockPanel, PalettePanel, SceneCanvas, PropertiesPanel, ResultsPanel,
+              EquipmentCatalog, LibraryEditor, ImageCache, ShotPreviewWindow
 tests/        test del motore senza dipendenze esterne
 ```

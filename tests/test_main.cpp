@@ -3,12 +3,16 @@
 #include "ai/ComputeBackend.h"
 #include "ai/SettingsEngine.h"
 #include "core/Equipment.h"
+#include "core/Locations.h"
+#include "core/PhotoAnalysis.h"
+#include "core/ShotRender.h"
 #include "core/Scene.h"
 #include "core/Updater.h"
 
 #include <cmath>
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <vector>
 #include <string>
 
@@ -278,9 +282,273 @@ void testLightMapCpu() {
     b.setMode(ComputeBackend::Mode::Auto);
     CHECK(m.size() == 1 && std::fabs(m[0] - std::log2(4000 / 2.5)) < 0.01);
 }
+void testCustomLibrary() {
+    auto& db = EquipmentDatabase::edit();
+    const size_t cams = db.cameras().size(), lenses = db.lenses().size();
+    Camera c = db.cameras()[0];
+    c.brand = "Test";
+    c.model = "Cam X";
+    c.mount = Mount::SonyE;
+    c.photoPath = "/tmp/foto.png";
+    const int ci = db.addCamera(c);
+    Lens l = db.lenses()[0];
+    l.name = "Test 35mm f/2";
+    l.mount = Mount::SonyE;
+    const int li = db.addLens(l);
+    // Modifica di una voce di serie.
+    Camera b = db.cameras()[1];
+    const std::string key = b.key;
+    b.priceEur = 123;
+    db.updateCamera(1, b);
+    CHECK(db.cameras()[1].modified && db.cameras()[1].key == key);
+    std::string err;
+    CHECK(db.saveLibrary(&err));
+    CHECK(db.reload(&err));
+    CHECK(db.cameras().size() == cams + 1);
+    CHECK(db.lenses().size() == lenses + 1);
+    const int found = db.findCamera("Test Cam X");
+    CHECK(found == ci);
+    CHECK(found >= 0 && db.cameras()[found].custom && db.cameras()[found].photoPath == "/tmp/foto.png");
+    CHECK(db.cameras()[1].priceEur == 123);
+    bool hasTestLens = false;
+    for (int x : db.lensesForCamera(found)) hasTestLens = hasTestLens || x == li;
+    CHECK(hasTestLens);
+    // Le voci di serie non si eliminano, si ripristinano.
+    CHECK(!db.removeCamera(1));
+    db.restoreCamera(1);
+    CHECK(db.cameras()[1].priceEur != 123 && !db.cameras()[1].modified);
+    CHECK(db.removeCamera(found));
+    CHECK(db.removeLens(db.findLens("Test 35mm f/2")));
+    CHECK(db.saveLibrary(&err));
+    CHECK(db.reload(&err));
+    CHECK(db.cameras().size() == cams && db.lenses().size() == lenses);
+}
+// Scena di ritratto usata dai test dell'anteprima e dell'analisi.
+Scene portraitScene() {
+    Scene s;
+    s.goal = ShootGoal::Portrait;
+    s.ambient = Ambient::DimIndoor;
+    s.add(ElementKind::Backdrop, 4.6, 0).angleDeg = 180;
+    s.add(ElementKind::Person, 3.2, 0).angleDeg = 180;
+    SceneElement& key = s.add(ElementKind::Softbox, 2.2, -1.2);
+    key.angleDeg = std::atan2(1.2, 1.0) * 180 / 3.14159265;
+    key.powerPct = 70;
+    addCamera(s, 0, 0, "Canon EF 50mm f/1.8 STM");
+    return s;
+}
+
+double meanOf(const std::vector<uint8_t>& v) {
+    double sum = 0;
+    for (uint8_t b : v) sum += b;
+    return v.empty() ? 0 : sum / v.size();
+}
+
+void testLocations() {
+    const auto& presets = locationPresets();
+    CHECK(presets.size() >= 10);
+    bool church = false, cellar = false, studio = false;
+    for (const auto& p : presets) {
+        Scene s;
+        loadLocation(s, p);
+        CHECK(s.location == p.id);
+        CHECK(s.ambientLuxValue() > 0);
+        CHECK(s.shootPoint() != nullptr);
+        const Recommendation r = SettingsEngine().compute(s);
+        CHECK(r.valid);
+        church |= std::string(p.id) == "chiesa";
+        cellar |= std::string(p.id) == "cantina";
+        studio |= std::string(p.id) == "studio";
+    }
+    CHECK(church && cellar && studio);
+}
+
+void testShotRender() {
+    Scene s = portraitScene();
+    const Recommendation r = SettingsEngine().compute(s);
+    CHECK(r.valid);
+    ShotSettings st;
+    st.aperture = r.aperture;
+    st.shutterS = r.shutterS;
+    st.iso = r.iso;
+    st.whiteBalanceK = r.whiteBalanceK;
+    const RenderedShot ok = renderShot(s, st, 240, 160);
+    CHECK(ok.width == 240 && ok.height == 160);
+    CHECK(ok.jpeg.size() == 240u * 160 * 3 && ok.raw.size() == ok.jpeg.size());
+    CHECK(ok.clippedJpegPct < 3);
+    const double mOk = meanOf(ok.jpeg);
+    CHECK(mOk > 40 && mOk < 200);
+    // Tre stop in più: il JPEG brucia molte alte luci, il RAW meno.
+    ShotSettings over = st;
+    over.shutterS *= 8;
+    const RenderedShot o = renderShot(s, over, 240, 160);
+    CHECK(meanOf(o.jpeg) > mOk + 30);
+    CHECK(o.clippedJpegPct > o.clippedRawPct);
+    // Sviluppo del RAW: -2 EV scurisce senza cambiare lo scatto.
+    over.rawExposureEv = -2;
+    const RenderedShot o2 = renderShot(s, over, 240, 160);
+    CHECK(meanOf(o2.raw) < meanOf(o.raw) - 20);
+    CHECK(o2.jpeg == o.jpeg);
+    // Bilanciamento: colore di una sorgente calda rispetto a una fredda.
+    double warm[3], cold[3];
+    kelvinToRgb(3000, warm);
+    kelvinToRgb(8000, cold);
+    CHECK(warm[0] / warm[2] > 1.5 && cold[0] / cold[2] < 1.0);
+    // Senza punto di scatto non c'è immagine.
+    Scene empty;
+    CHECK(renderShot(empty, st, 100, 100).jpeg.empty());
+}
+
+// Costruisce un finto RAW TIFF (big endian) con EXIF e un JPEG incorporato.
+std::vector<uint8_t> fakeRaw() {
+    std::vector<uint8_t> f;
+    auto u16 = [&](uint16_t v) { f.push_back(v >> 8); f.push_back(v & 0xFF); };
+    auto u32 = [&](uint32_t v) { u16(v >> 16); u16(v & 0xFFFF); };
+    auto entry = [&](uint16_t tag, uint16_t type, uint32_t count, uint32_t value) { u16(tag); u16(type); u32(count); u32(value); };
+    f = {'M', 'M', 0, 42};
+    u32(8);
+    // IFD0 a 8: Make, Model, puntatore Exif IFD.
+    u16(3);
+    entry(0x010F, 2, 6, 100);
+    entry(0x0110, 2, 9, 110);
+    entry(0x8769, 4, 1, 130);
+    u32(0);
+    f.resize(100, 0);
+    for (char c : std::string("Canon")) f.push_back(c);
+    f.push_back(0);
+    f.resize(110, 0);
+    for (char c : std::string("EOS 250D")) f.push_back(c);
+    f.push_back(0);
+    f.resize(130, 0);
+    // Exif IFD a 130: tempo 1/200, f/5.6, ISO 800, focale 35 mm.
+    u16(4);
+    entry(0x829A, 5, 1, 200);
+    entry(0x829D, 5, 1, 208);
+    entry(0x8827, 3, 1, 800u << 16);
+    entry(0x920A, 5, 1, 216);
+    u32(0);
+    f.resize(200, 0);
+    u32(1); u32(200);
+    u32(56); u32(10);
+    u32(35); u32(1);
+    f.resize(512, 0);
+    // JPEG minimale (SOI, SOF0, SOS, dati, EOI) di più di 1 KB.
+    const size_t start = f.size();
+    const uint8_t head[] = {0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 8, 0, 16, 0, 16, 1, 1, 0x11, 0, 0xFF, 0xDA, 0x00, 0x08, 1, 1, 0, 0, 0x3F, 0};
+    f.insert(f.end(), std::begin(head), std::end(head));
+    for (int i = 0; i < 1500; ++i) f.push_back(static_cast<uint8_t>(i % 200));
+    f.push_back(0xFF); f.push_back(0x00);  // byte di riempimento nei dati compressi
+    f.push_back(0xFF); f.push_back(0xD9);
+    (void)start;
+    f.resize(f.size() + 64, 0);
+    return f;
+}
+
+void testExifAndEmbeddedJpeg() {
+    const std::vector<uint8_t> raw = fakeRaw();
+    const ExifInfo ex = parseExif(raw);
+    CHECK(ex.present);
+    CHECK(ex.make == "Canon");
+    CHECK(ex.model == "EOS 250D");
+    CHECK(std::fabs(ex.shutterS - 1.0 / 200) < 1e-9);
+    CHECK(std::fabs(ex.aperture - 5.6) < 1e-9);
+    CHECK(ex.iso == 800);
+    CHECK(std::fabs(ex.focalMm - 35) < 1e-9);
+    const auto jpg = extractEmbeddedJpeg(raw);
+    CHECK(jpg.size() == 25 + 1500 + 4);
+    CHECK(jpg.size() > 4 && jpg[0] == 0xFF && jpg[1] == 0xD8 && jpg[jpg.size() - 2] == 0xFF && jpg[jpg.size() - 1] == 0xD9);
+    // EXIF dentro un JPEG (APP1).
+    std::vector<uint8_t> jpeg = {0xFF, 0xD8, 0xFF, 0xE1};
+    const std::vector<uint8_t> tiff(raw.begin(), raw.begin() + 230);
+    const size_t len = 2 + 6 + tiff.size();
+    jpeg.push_back(static_cast<uint8_t>(len >> 8));
+    jpeg.push_back(static_cast<uint8_t>(len & 0xFF));
+    for (char c : std::string("Exif")) jpeg.push_back(c);
+    jpeg.push_back(0);
+    jpeg.push_back(0);
+    jpeg.insert(jpeg.end(), tiff.begin(), tiff.end());
+    jpeg.push_back(0xFF);
+    jpeg.push_back(0xD9);
+    const ExifInfo ej = parseExif(jpeg);
+    CHECK(ej.iso == 800 && ej.model == "EOS 250D");
+    CHECK(isRawExtension("foto.CR2") && isRawExtension("a/b.nef") && !isRawExtension("foto.jpg"));
+}
+
+void testPhotoAnalysis() {
+    Scene s = portraitScene();
+    const Recommendation r = SettingsEngine().compute(s);
+    ShotSettings st;
+    st.aperture = r.aperture;
+    st.shutterS = r.shutterS;
+    st.iso = r.iso;
+    st.whiteBalanceK = r.whiteBalanceK;
+    const int W = 300, H = 200;
+    auto analyze = [&](double factor, PhotoAnalysis& out) {
+        ShotSettings x = st;
+        x.shutterS *= factor;
+        const RenderedShot shot = renderShot(s, x, W, H);
+        ExifInfo ex;
+        ex.present = true;
+        ex.aperture = x.aperture;
+        ex.shutterS = x.shutterS;
+        ex.iso = x.iso;
+        ex.focalMm = 50;
+        out = analyzePhoto(shot.jpeg.data(), W, H, ex, s, r);
+    };
+    PhotoAnalysis under, over;
+    analyze(1.0 / 8, under);
+    analyze(8, over);
+    CHECK(under.exposureCorrectionEv >= 1.5);
+    CHECK(over.exposureCorrectionEv <= -0.5);
+    CHECK(over.stats.clipHighPct > under.stats.clipHighPct);
+    // Sottoesposta: la luce principale va potenziata o avvicinata.
+    CHECK(!under.changes.empty());
+    Scene fixed = s;
+    const SceneElement* keyBefore = nullptr;
+    for (const auto& e : s.elements())
+        if (e.kind == ElementKind::Softbox) keyBefore = &e;
+    CHECK(applyChanges(fixed, under.changes) == 1);
+    const SceneElement* keyAfter = fixed.find(keyBefore->id);
+    const double dBefore = std::hypot(keyBefore->x - 3.2, keyBefore->y);
+    const double dAfter = std::hypot(keyAfter->x - 3.2, keyAfter->y);
+    CHECK(keyAfter->powerPct > keyBefore->powerPct || dAfter < dBefore - 0.1);
+    // Sovraesposta: potenza ridotta e nuove impostazioni più scure.
+    CHECK(!over.changes.empty() && over.changes[0].newPowerPct < 70);
+    CHECK(over.hasNewSettings);
+    const double evOld = std::log2(st.aperture * st.aperture / (st.shutterS * 8)) - std::log2(st.iso / 100.0);
+    const double evNew = std::log2(over.newAperture * over.newAperture / over.newShutterS) - std::log2(over.newIso / 100.0);
+    CHECK(evNew > evOld + 0.3);
+    // Dominante calda: immagine grigia tinta di arancione.
+    std::vector<uint8_t> warm(static_cast<size_t>(W) * H * 3);
+    for (size_t i = 0; i < warm.size(); i += 3) {
+        warm[i] = 170;
+        warm[i + 1] = 128;
+        warm[i + 2] = 95;
+    }
+    const PhotoAnalysis w = analyzePhoto(warm.data(), W, H, ExifInfo(), s, r);
+    CHECK(w.stats.redBlueRatio > 1.5);
+    CHECK(w.suggestedWhiteBalanceK > 0 && w.suggestedWhiteBalanceK < r.whiteBalanceK);
+    CHECK(w.stats.sharpness < 1);  // immagine uniforme
+    // Rumore: grigio con rumore casuale.
+    std::vector<uint8_t> noisy(static_cast<size_t>(W) * H * 3);
+    unsigned seed = 1;
+    for (size_t i = 0; i < noisy.size(); i += 3) {
+        seed = seed * 1103515245 + 12345;
+        const int n = static_cast<int>((seed >> 16) % 25) - 12;
+        noisy[i] = noisy[i + 1] = noisy[i + 2] = static_cast<uint8_t>(120 + n);
+    }
+    const PhotoAnalysis nz = analyzePhoto(noisy.data(), W, H, ExifInfo(), s, r);
+    CHECK(nz.stats.noiseSigma > 3);
+}
+
 }  // namespace
 
 int main() {
+    // La libreria personalizzata dei test va in una cartella temporanea, non in quella dell'utente.
+#ifdef _WIN32
+    _putenv("PHOTOHELPER_LIBRARY_DIR=photohelper_test_library");
+#else
+    setenv("PHOTOHELPER_LIBRARY_DIR", "/tmp/photohelper_test_library", 1);
+#endif
     testDatabase();
     testOptics();
     testNoCamera();
@@ -294,6 +562,11 @@ int main() {
     testSaveLoad();
     testUpdater();
     testLightMapCpu();
+    testCustomLibrary();
+    testLocations();
+    testShotRender();
+    testExifAndEmbeddedJpeg();
+    testPhotoAnalysis();
     testGpuMatchesCpu();
     std::printf("%d controlli, %d falliti\n", checks, failures);
     return failures == 0 ? 0 : 1;

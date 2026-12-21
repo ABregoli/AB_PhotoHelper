@@ -23,6 +23,8 @@ public:
     void setCameraForLenses(int cameraIndex) { cameraIndex_ = cameraIndex; }
     void relayout(int width);
     std::function<void(int)> onPick;
+    std::function<void(int)> onEdit;  // doppio clic
+    int selected() const { return selected_; }
 
     int handle(int event) override;
     void draw() override;
@@ -48,16 +50,24 @@ public:
 
     std::function<void(int)> onCameraPicked;
     std::function<void(int)> onLensPicked;
+    // Esegue una modifica alla libreria: il chiamante salva, aggiorna la scena e richiama open().
+    std::function<void(const std::function<void()>&)> onModify;
 
     void resize(int x, int y, int w, int h) override;
 
 private:
     void refresh();
+    void action(bool lenses, int what);
+    static void toolbarCb(Fl_Widget*, void*);
     Fl_Tabs* tabs_;
+    Fl_Group* camTab_;
+    Fl_Group* lensTab_;
     Fl_Scroll* camScroll_;
     Fl_Scroll* lensScroll_;
     CatalogGrid* cameras_;
     CatalogGrid* lenses_;
+    Fl_Widget* camRestore_;
+    Fl_Widget* lensRestore_;
     int cameraIndex_ = 0;
     int lensIndex_ = 0;
 };

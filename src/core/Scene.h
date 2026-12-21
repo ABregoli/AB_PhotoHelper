@@ -102,6 +102,13 @@ public:
     ShootGoal goal = ShootGoal::Portrait;
     Ambient ambient = Ambient::DimIndoor;
     int videoFps = 25;
+    // Ambiente predefinito scelto (vuoto = si usa "ambient"); sostituisce la luce ambiente.
+    std::string location;
+    double ambientLuxOverride = -1;
+    int ambientKOverride = 0;
+
+    double ambientLuxValue() const { return ambientLuxOverride >= 0 ? ambientLuxOverride : ambientLux(ambient); }
+    int ambientKelvin() const;
 
     bool save(const std::string& path) const;
     bool load(const std::string& path);

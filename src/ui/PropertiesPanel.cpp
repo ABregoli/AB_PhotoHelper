@@ -3,6 +3,7 @@
 #include "ai/SettingsEngine.h"
 #include "Theme.h"
 #include "core/Equipment.h"
+#include "core/Locations.h"
 
 #include <FL/Fl.H>
 #include <FL/Fl_Box.H>
@@ -126,6 +127,27 @@ void PropertiesPanel::buildScene(int& yy, int fw) {
     for (int g = 0; g <= static_cast<int>(ShootGoal::Video); ++g) goal->add(menuEscape(goalLabel(static_cast<ShootGoal>(g))).c_str());
     goal->value(static_cast<int>(scene_.goal));
     goal->callback(cbGoal, this);
+
+    auto* loc = field<Fl_Choice>(yy, x0, fw, "Ambiente");
+    loc->add("Personalizzato (usa Luce ambiente)");
+    loc->value(0);
+    const auto& presets = locationPresets();
+    for (size_t i = 0; i < presets.size(); ++i) {
+        loc->add(menuEscape(presets[i].label).c_str());
+        if (scene_.location == presets[i].id) loc->value(static_cast<int>(i) + 1);
+    }
+    loc->tooltip("Imposta luce ambiente e temperatura colore tipiche del luogo.\nPer caricare anche gli elementi: File > Nuova scena da ambiente.");
+    loc->callback(cbLocation, this);
+    if (!scene_.location.empty()) {
+        char info[96];
+        std::snprintf(info, sizeof info, "Luce ambiente: %.0f lux, %d K", scene_.ambientLuxValue(), scene_.ambientKelvin());
+        auto* b = new Fl_Box(x0, yy - 6, fw, 18);
+        b->copy_label(info);
+        b->labelsize(11);
+        b->labelcolor(theme::mutedText());
+        b->align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT);
+        yy += 14;
+    }
 
     auto* amb = field<Fl_Choice>(yy, x0, fw, "Luce ambiente");
     for (int a = 0; a <= static_cast<int>(Ambient::Sunny); ++a) amb->add(menuEscape(ambientLabel(static_cast<Ambient>(a))).c_str());
@@ -435,8 +457,25 @@ void PropertiesPanel::cbGoal(Fl_Widget* w, void* data) {
     SELF->scene_.goal = static_cast<ShootGoal>(static_cast<Fl_Choice*>(w)->value());
     SELF->changed();
 }
+void PropertiesPanel::cbLocation(Fl_Widget* w, void* data) {
+    const int i = static_cast<Fl_Choice*>(w)->value();
+    const auto& presets = locationPresets();
+    if (i <= 0) {
+        SELF->scene_.location.clear();
+        SELF->scene_.ambientLuxOverride = -1;
+        SELF->scene_.ambientKOverride = 0;
+    } else if (i - 1 < static_cast<int>(presets.size())) {
+        applyLocationLight(SELF->scene_, presets[i - 1]);
+    }
+    SELF->changed();
+    SELF->rebuildLater();
+}
 void PropertiesPanel::cbAmbient(Fl_Widget* w, void* data) {
     SELF->scene_.ambient = static_cast<Ambient>(static_cast<Fl_Choice*>(w)->value());
+    SELF->scene_.location.clear();
+    SELF->scene_.ambientLuxOverride = -1;
+    SELF->scene_.ambientKOverride = 0;
+    SELF->rebuildLater();
     SELF->changed();
 }
 void PropertiesPanel::cbFps(Fl_Widget* w, void* data) {

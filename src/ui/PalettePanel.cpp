@@ -1,6 +1,7 @@
 #include "PalettePanel.h"
 
 #include "Icons.h"
+#include "ImageCache.h"
 #include "SceneCanvas.h"
 #include "Theme.h"
 
@@ -124,8 +125,12 @@ void PaletteList::draw() {
                                 hot ? fl_rgb_color(212, 228, 252) : fl_rgb_color(246, 247, 250), 8);
         theme::roundedFrame(cx, cy, cw, ch, 8, hot ? fl_rgb_color(120, 160, 230) : fl_rgb_color(210, 215, 224));
         // Bollino colorato della categoria dietro l'icona.
-        theme::roundedRect(cx + 5, cy + 4, ch - 8, ch - 8, 8, fl_color_average(swatch(r.kind), FL_WHITE, 0.18f));
-        drawKindIcon(r.kind, cx + 7, cy + 6, ch - 12, ch - 12);
+        const Fl_Color badge = fl_color_average(swatch(r.kind), FL_WHITE, 0.18f);
+        theme::roundedRect(cx + 5, cy + 4, ch - 8, ch - 8, 8, badge);
+        if (Fl_RGB_Image* icon = images::kindIcon(r.kind, ch - 12, badge))
+            icon->draw(cx + 7, cy + 6);
+        else
+            drawKindIcon(r.kind, cx + 7, cy + 6, ch - 12, ch - 12);
         fl_color(theme::text());
         fl_font(FL_HELVETICA_BOLD, 13);
         fl_draw(info.label, cx + ch + 4, cy + 17);
