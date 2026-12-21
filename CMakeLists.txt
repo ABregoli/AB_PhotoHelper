@@ -13,7 +13,7 @@ endif()
 # In CI viene impostata dal tag della release (es. -DPHOTOHELPER_VERSION=1.2.0).
 set(PHOTOHELPER_VERSION "${PROJECT_VERSION}" CACHE STRING "Versione dell'applicazione")
 # Repository GitHub da cui scaricare gli aggiornamenti (owner/nome).
-set(PHOTOHELPER_UPDATE_REPO "ABregoli/photoHelper" CACHE STRING "Repository GitHub per gli aggiornamenti")
+set(PHOTOHELPER_UPDATE_REPO "ABregoli/AB_PhotoHelper" CACHE STRING "Repository GitHub per gli aggiornamenti")
 option(PHOTOHELPER_STATIC_FLTK "Collega FLTK staticamente (eseguibile portabile)" OFF)
 option(PHOTOHELPER_BUILD_TESTS "Compila i test del motore" ON)
 

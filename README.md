@@ -1,4 +1,4 @@
-# photoHelper
+# photoHelper (AB_PhotoHelper)
 
 Applicazione desktop in **C++17 / FLTK** che aiuta il fotografo a scegliere le impostazioni della fotocamera.
 Si disegna il set visto dall'alto (luci, schermi, fondali, soggetti e punto di scatto) e il motore AI calcola
@@ -88,7 +88,7 @@ gli stessi comandi della sezione Linux. Con Visual Studio: `vcpkg install fltk` 
    `photoHelper-linux-x64` e `photoHelper-windows-x64.exe`: le copie già installate la proporranno
    come aggiornamento.
 
-> L'aggiornamento automatico legge `https://api.github.com/repos/ABregoli/photoHelper/releases/latest`
+> L'aggiornamento automatico legge `https://api.github.com/repos/ABregoli/AB_PhotoHelper/releases/latest`
 > senza credenziali, quindi funziona solo se il repository (o almeno le release) è **pubblico**.
 > Il repository si cambia con `-DPHOTOHELPER_UPDATE_REPO=utente/repo`.
 

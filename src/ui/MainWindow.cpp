@@ -16,7 +16,7 @@
 #include <thread>
 
 #ifndef PHOTOHELPER_UPDATE_REPO
-#  define PHOTOHELPER_UPDATE_REPO "ABregoli/photoHelper"
+#  define PHOTOHELPER_UPDATE_REPO "ABregoli/AB_PhotoHelper"
 #endif
 
 namespace ph {
