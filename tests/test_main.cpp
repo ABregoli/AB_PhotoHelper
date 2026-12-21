@@ -16,6 +16,7 @@
 #include "core/Updater.h"
 
 #include <cmath>
+#include <filesystem>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -557,7 +558,7 @@ void testPersonalDataset() {
     PersonalExample e = PersonalDataset::fromAnalysis("/foto/IMG_1.JPG", a, s, r, ok, why);
     CHECK(ok && e.photo == "IMG_1.JPG" && e.shot.iso == 400 && e.corrected.iso == 800);
 
-    const std::string path = "/tmp/photohelper_test_dataset.jsonl";
+    const std::string path = (std::filesystem::temp_directory_path() / "photohelper_test_dataset.jsonl").string();
     std::remove(path.c_str());
     PersonalDataset d;
     d.load(path);
@@ -611,7 +612,7 @@ void testPersonalDataset() {
     TrainOptions opt;
     opt.epochs = 1;
     opt.context = 128;
-    const std::string out = "/tmp/photohelper_test_personale.gguf";
+    const std::string out = (std::filesystem::temp_directory_path() / "photohelper_test_personale.gguf").string();
     int calls = 0;
     std::string err;
     const bool trained = trainLocalModel(model, d2.trainingTexts(16, 9), out, opt, [&](const TrainProgress& p) {
