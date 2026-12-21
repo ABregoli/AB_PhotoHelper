@@ -147,6 +147,8 @@ void Scene::remove(int id) {
 void Scene::clear() {
     elements_.clear();
     nextId_ = 1;
+    guidesX.clear();
+    guidesY.clear();
 }
 
 SceneElement* Scene::find(int id) {
@@ -186,6 +188,8 @@ bool Scene::save(const std::string& path) const {
             << e.guideNumber << '\t' << e.subjectDepthM << '\t' << static_cast<int>(e.motion) << '\t'
             << cam << '\t' << lens << '\t' << e.focalMm << '\t' << (e.tripod ? 1 : 0) << '\n';
     }
+    for (double g : guidesX) out << "guida\tx\t" << g << '\n';
+    for (double g : guidesY) out << "guida\ty\t" << g << '\n';
     return static_cast<bool>(out);
 }
 
@@ -220,6 +224,8 @@ bool Scene::load(const std::string& path) {
                     loaded.ambientLuxOverride = std::stod(p[5]);
                     loaded.ambientKOverride = std::stoi(p[6]);
                 }
+            } else if (p[0] == "guida" && p.size() >= 3) {
+                (p[1] == "x" ? loaded.guidesX : loaded.guidesY).push_back(std::stod(p[2]));
             } else if (p[0] == "element" && p.size() >= 16) {
                 const ElementKindInfo* info = kindInfoById(p[1]);
                 if (!info) continue;

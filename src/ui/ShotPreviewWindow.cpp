@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <functional>
 #include <memory>
 
 namespace ph {
@@ -200,6 +201,14 @@ public:
         redraw();
     }
     bool split() const { return !b_.empty(); }
+    // true = adatta alla finestra, false = 100% (un pixel dell'immagine per pixel dello schermo).
+    void setFit(bool fit) {
+        fit_ = fit;
+        panX_ = panY_ = 0;
+        redraw();
+    }
+    bool fit() const { return fit_; }
+    std::function<void()> onZoomToggled;  // doppio clic
     int imageW() const { return iw_; }
     int imageH() const { return ih_; }
 
@@ -215,27 +224,50 @@ public:
     }
 
     int handle(int e) override {
-        if (!split()) return Fl_Widget::handle(e);
+        if (a_.empty()) return Fl_Widget::handle(e);
+        auto nearDivider = [&] { return split() && std::abs(Fl::event_x() - (dx_ + static_cast<int>(split_ * dw_))) < 14; };
         switch (e) {
             case FL_ENTER:
             case FL_MOVE:
-                fl_cursor(FL_CURSOR_WE);
+                fl_cursor(nearDivider() ? FL_CURSOR_WE : !fit_ ? FL_CURSOR_MOVE : split() ? FL_CURSOR_WE : FL_CURSOR_DEFAULT);
                 return 1;
             case FL_LEAVE:
                 fl_cursor(FL_CURSOR_DEFAULT);
                 return 1;
             case FL_PUSH:
+                if (Fl::event_clicks() > 0 && onZoomToggled) {
+                    Fl::event_clicks(0);
+                    onZoomToggled();
+                    return 1;
+                }
+                // In modalità "adatta" tutta l'immagine sposta il divisore; al 100% solo vicino al divisore.
+                draggingDivider_ = split() && (fit_ || nearDivider());
+                pressX_ = Fl::event_x();
+                pressY_ = Fl::event_y();
+                pressPanX_ = panX_;
+                pressPanY_ = panY_;
+                if (draggingDivider_) moveDivider();
+                return 1;
             case FL_DRAG:
-                if (dw_ > 0) {
-                    split_ = std::clamp((Fl::event_x() - dx_) / static_cast<double>(dw_), 0.02, 0.98);
+                if (draggingDivider_) moveDivider();
+                else if (!fit_) {
+                    panX_ = pressPanX_ + Fl::event_x() - pressX_;
+                    panY_ = pressPanY_ + Fl::event_y() - pressY_;
                     redraw();
                 }
                 return 1;
             case FL_RELEASE:
+                draggingDivider_ = false;
                 return 1;
             default:
                 return Fl_Widget::handle(e);
         }
+    }
+
+    void moveDivider() {
+        if (dw_ <= 0) return;
+        split_ = std::clamp((Fl::event_x() - dx_) / static_cast<double>(dw_), 0.02, 0.98);
+        redraw();
     }
 
     void draw() override {
@@ -248,22 +280,37 @@ public:
             fl_pop_clip();
             return;
         }
-        // Adatta l'immagine allo spazio mantenendo le proporzioni.
-        const double s = std::min((w() - 16) / static_cast<double>(iw_), (h() - 16) / static_cast<double>(ih_));
-        const int dw = std::max(1, static_cast<int>(iw_ * std::min(s, 4.0))), dh = std::max(1, static_cast<int>(ih_ * std::min(s, 4.0)));
+        int dw, dh;
+        if (fit_) {
+            // Adatta l'immagine allo spazio mantenendo le proporzioni (riduzione con media: niente scalettature).
+            const double s = std::min((w() - 16) / static_cast<double>(iw_), (h() - 16) / static_cast<double>(ih_));
+            dw = std::max(1, static_cast<int>(iw_ * std::min(s, 4.0)));
+            dh = std::max(1, static_cast<int>(ih_ * std::min(s, 4.0)));
+        } else {
+            dw = iw_;
+            dh = ih_;
+        }
         if (dw != scaledW_ || dh != scaledH_) {
             sa_ = scaleRgb(a_, iw_, ih_, dw, dh);
             sb_ = b_.empty() ? std::vector<uint8_t>() : scaleRgb(b_, iw_, ih_, dw, dh);
             scaledW_ = dw;
             scaledH_ = dh;
         }
-        dx_ = x() + (w() - dw) / 2;
+        // Al 100% l'immagine si sposta trascinandola, senza uscire dalla vista.
+        auto place = [](int start, int size, int img, int& pan) {
+            int pos = start + (size - img) / 2 + pan;
+            if (img > size) pos = std::clamp(pos, start + size - img, start);
+            else pos = start + (size - img) / 2;
+            pan = pos - (start + (size - img) / 2);
+            return pos;
+        };
+        dx_ = place(x(), w(), dw, panX_);
         dw_ = dw;
-        const int dy = y() + (h() - dh) / 2;
+        const int dy = place(y(), h(), dh, panY_);
         theme::softShadow(dx_, dy, dw, dh, 4);
         if (!split()) {
             fl_draw_image(sa_.data(), dx_, dy, dw, dh, 3);
-            if (!labelA_.empty()) pill(dx_ + 8, dy + 8, labelA_.c_str(), fl_rgb_color(30, 34, 42));
+            if (!labelA_.empty()) pill(std::max(dx_, x()) + 8, std::max(dy, y()) + 8, labelA_.c_str(), fl_rgb_color(30, 34, 42));
         } else {
             const int sx = dx_ + static_cast<int>(split_ * dw);
             fl_push_clip(dx_, dy, sx - dx_, dh);
@@ -282,10 +329,12 @@ public:
             fl_color(fl_rgb_color(60, 64, 72));
             fl_polygon(sx - 3, cy - 5, sx - 8, cy, sx - 3, cy + 5);
             fl_polygon(sx + 3, cy - 5, sx + 8, cy, sx + 3, cy + 5);
-            pill(dx_ + 8, dy + 8, labelA_.c_str(), fl_rgb_color(150, 90, 30));
+            // Etichette agli angoli della parte visibile.
+            const int vx0 = std::max(dx_, x()), vx1 = std::min(dx_ + dw, x() + w()), vy = std::max(dy, y());
+            pill(vx0 + 8, vy + 8, labelA_.c_str(), fl_rgb_color(150, 90, 30));
             fl_font(FL_HELVETICA_BOLD, 12);
             const int lw = static_cast<int>(fl_width(labelB_.c_str())) + 16;
-            pill(dx_ + dw - lw - 8, dy + 8, labelB_.c_str(), theme::accent());
+            pill(vx1 - lw - 8, vy + 8, labelB_.c_str(), theme::accent());
         }
         fl_pop_clip();
     }
@@ -296,6 +345,9 @@ private:
     int scaledW_ = -1, scaledH_ = -1;
     int dx_ = 0, dw_ = 0;
     double split_ = 0.5;
+    bool fit_ = true;
+    bool draggingDivider_ = false;
+    int panX_ = 0, panY_ = 0, pressX_ = 0, pressY_ = 0, pressPanX_ = 0, pressPanY_ = 0;
     std::string labelA_, labelB_;
     std::string placeholder_ = "";
 };
@@ -381,6 +433,10 @@ void ShotPreviewWindow::buildPreviewTab(int X, int Y, int W, int H) {
     previewTab_->labelsize(13);
     shot_ = new ShotView(X + 8, Y + 8, W - kSideW - 24, H - 16);
     shot_->clearImage("Aggiungi un punto di scatto e un soggetto alla scena per vedere l'anteprima.");
+    shot_->onZoomToggled = [this] {
+        zoom_->value(zoom_->value() == 0 ? 1 : 0);
+        shot_->setFit(zoom_->value() == 0);
+    };
 
     auto* side = new Fl_Group(X + W - kSideW - 8, Y + 8, kSideW, H - 16);
     int sx = side->x() + 4, sy = side->y() + 4, sw = kSideW - 8;
@@ -399,7 +455,36 @@ void ShotPreviewWindow::buildPreviewTab(int X, int Y, int W, int H) {
     viewMode_->add("RAW (sviluppo neutro)");
     viewMode_->value(0);
     viewMode_->callback(controlCb, this);
-    sy += 36;
+    sy += 32;
+    {
+        const int hw = (sw - 8) / 2;
+        auto* lr = new Fl_Box(sx, sy, hw, 16, "Risoluzione");
+        auto* lz = new Fl_Box(sx + hw + 8, sy, hw, 16, "Zoom");
+        for (auto* b : {lr, lz}) {
+            b->labelsize(11);
+            b->labelcolor(theme::mutedText());
+            b->align(FL_ALIGN_INSIDE | FL_ALIGN_LEFT);
+        }
+        sy += 16;
+        resolution_ = new Fl_Choice(sx, sy, hw, 26);
+        resolution_->add("Finestra");
+        resolution_->add("Full HD 1920");
+        resolution_->add("2880 px");
+        resolution_->add("4K 3840");
+        resolution_->value(1);
+        resolution_->tooltip("Risoluzione del rendering e dell'immagine salvata");
+        resolution_->callback(controlCb, this);
+        zoom_ = new Fl_Choice(sx + hw + 8, sy, hw, 26);
+        zoom_->add("Adatta");
+        zoom_->add("100%");
+        zoom_->value(0);
+        zoom_->tooltip("Al 100% trascina l'immagine per spostarla (anche doppio clic)");
+        zoom_->callback([](Fl_Widget*, void* d) {
+            auto* self = static_cast<ShotPreviewWindow*>(d);
+            self->shot_->setFit(self->zoom_->value() == 0);
+        }, this);
+        sy += 36;
+    }
 
     label("Impostazioni dello scatto", true);
     const int half = (sw - 8) / 2;
@@ -428,6 +513,7 @@ void ShotPreviewWindow::buildPreviewTab(int X, int Y, int W, int H) {
         auto* self = static_cast<ShotPreviewWindow*>(d);
         self->userEdited_ = false;
         self->settingsFromRecommendation();
+        self->linearDirty_ = true;
         self->scheduleRender();
     }, this);
     sy += 34;
@@ -506,6 +592,7 @@ void ShotPreviewWindow::buildAnalysisTab(int X, int Y, int W, int H) {
         if (!self->shutters_.empty()) self->shutter_->value(nearest(self->shutters_, ex.shutterS));
         if (!self->isos_.empty()) self->iso_->value(nearest(self->isos_, static_cast<double>(ex.iso)));
         self->userEdited_ = true;
+        self->linearDirty_ = true;
         self->tabs_->value(self->previewTab_);
         self->scheduleRender();
     }, this);
@@ -543,11 +630,13 @@ void ShotPreviewWindow::resize(int X, int Y, int W, int H) {
     Fl_Double_Window::resize(X, Y, W, H);
     // L'istogramma resta alto 134 px sotto la foto.
     histogram_->resize(photo_->x(), photo_->y() + photo_->h() + 8, photo_->w(), 134);
+    if (resolution_->value() == 0) linearDirty_ = true;  // la risoluzione segue la finestra
     if (tabs_->value() == previewTab_) scheduleRender();
 }
 
 void ShotPreviewWindow::open(const Recommendation& rec, int tab) {
     rec_ = rec;
+    linearDirty_ = true;
     fillSettingChoices();
     if (!userEdited_) settingsFromRecommendation();
     tabs_->value(tab == 1 ? analysisTab_ : previewTab_);
@@ -558,6 +647,7 @@ void ShotPreviewWindow::open(const Recommendation& rec, int tab) {
 
 void ShotPreviewWindow::sceneChanged(const Recommendation& rec) {
     rec_ = rec;
+    linearDirty_ = true;
     fillSettingChoices();
     if (!userEdited_) settingsFromRecommendation();
     if (!shown()) return;
@@ -647,6 +737,8 @@ void ShotPreviewWindow::controlCb(Fl_Widget* w, void* d) {
     auto* self = static_cast<ShotPreviewWindow*>(d);
     if (w == self->aperture_ || w == self->shutter_ || w == self->iso_ || w == self->wb_) self->userEdited_ = true;
     if (w == self->wb_) self->rawWb_->value(self->wb_->value());
+    // Bilanciamento, sviluppo del RAW e vista non cambiano l'immagine del sensore: basta svilupparla.
+    if (w != self->wb_ && w != self->rawEv_ && w != self->rawWb_ && w != self->viewMode_) self->linearDirty_ = true;
     self->scheduleRender();
 }
 
@@ -679,12 +771,28 @@ void ShotPreviewWindow::render() {
     // Proporzioni del sensore della fotocamera montata.
     const Camera& cam = EquipmentDatabase::instance().cameras()[sp->cameraIndex];
     const double aspect = cam.sensorHeightMm > 0 ? cam.sensorWidthMm / cam.sensorHeightMm : 1.5;
-    const int availW = std::max(64, shot_->w() - 16), availH = std::max(48, shot_->h() - 16);
-    int W = availW, H = static_cast<int>(W / aspect);
-    if (H > availH) H = availH, W = static_cast<int>(H * aspect);
-    fl_cursor(FL_CURSOR_WAIT);
-    Fl::flush();
-    RenderedShot r = renderShot(scene_, st, W, H);
+    int W, H, ss = 1;
+    static const int kLongSide[] = {0, 1920, 2880, 3840};
+    const int res = std::clamp(resolution_->value(), 0, 3);
+    if (res == 0) {
+        // Dimensione della vista con 2x2 campioni per pixel.
+        const int availW = std::max(64, shot_->w() - 16), availH = std::max(48, shot_->h() - 16);
+        W = availW;
+        H = static_cast<int>(W / aspect);
+        if (H > availH) H = availH, W = static_cast<int>(H * aspect);
+        ss = 2;
+    } else {
+        // Lato lungo fisso; ridotta nella vista con la media dei pixel, quindi già senza scalettature.
+        W = kLongSide[res];
+        H = static_cast<int>(std::lround(W / aspect));
+    }
+    if (linearDirty_ || linear_.width != W || linear_.height != H) {
+        fl_cursor(FL_CURSOR_WAIT);
+        Fl::flush();
+        linear_ = renderLinear(scene_, st, W, H, ss);
+        linearDirty_ = false;
+    }
+    RenderedShot r = develop(linear_, st);
     fl_cursor(FL_CURSOR_DEFAULT);
     const int mode = viewMode_->value();
     if (mode == 0) shot_->set(std::move(r.raw), std::move(r.jpeg), W, H, "RAW", "JPEG fotocamera");
@@ -706,6 +814,8 @@ void ShotPreviewWindow::render() {
             t += buf;
         }
     }
+    std::snprintf(buf, sizeof buf, "Immagine %d × %d px.\n", W, H);
+    t += buf;
     std::snprintf(buf, sizeof buf, "\nAlte luci bruciate: JPEG %.1f%%, RAW %.1f%%\n", r.clippedJpegPct, r.clippedRawPct);
     t += buf;
     for (const auto& n : r.notes) t += "• " + n + "\n";
@@ -713,7 +823,7 @@ void ShotPreviewWindow::render() {
          "le alte luci oltre il bianco sono perse.\n"
          "RAW: dati del sensore con sviluppo neutro, circa 1 stop in più nelle alte luci; esposizione e bianco "
          "si correggono dopo lo scatto senza perdite.\n"
-         "\nNel confronto trascina il divisore per spostarlo.";
+         "\nNel confronto trascina il divisore per spostarlo. Doppio clic: zoom al 100% e ritorno.";
     previewInfo_->text(t.c_str());
 }
 

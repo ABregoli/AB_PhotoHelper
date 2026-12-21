@@ -56,7 +56,9 @@ enum Action {
     ActComputeGpu,
     ActComputeInfo,
     ActPreview,
-    ActAnalyze
+    ActAnalyze,
+    ActRulers,
+    ActClearGuides
 };
 
 constexpr int kLocationBase = 1000;
@@ -103,6 +105,8 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&Visualizza/&Ancora tutti i pannelli", 0, menuCb, act(ActPinAll));
     menu_->add("&Visualizza/Tutti i pannelli a &scomparsa", 0, menuCb, act(ActAutoHideAll), FL_MENU_DIVIDER);
     menu_->add("&Visualizza/&Mappa della luce sul piano", FL_COMMAND + 'l', menuCb, act(ActLightMap), FL_MENU_TOGGLE);
+    menu_->add("&Visualizza/R&ighelli e guide", FL_COMMAND + FL_SHIFT + 'r', menuCb, act(ActRulers), FL_MENU_TOGGLE | FL_MENU_VALUE);
+    menu_->add("&Visualizza/Rimuovi tutte le &guide", 0, menuCb, act(ActClearGuides));
     menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
     menu_->add("A&ttrezzatura/&Catalogo fotocamere e obiettivi...", FL_COMMAND + 'k', menuCb, act(ActCatalog));
     menu_->add("&Scatto/&Anteprima dello scatto (RAW e JPEG)...", FL_COMMAND + 'r', menuCb, act(ActPreview));
@@ -489,6 +493,8 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
         case ActLightMap: self->canvas_->setShowLightMap(!self->canvas_->showLightMap()); break;
         case ActCatalog: self->openCatalog(); break;
         case ActPreview: self->openPreview(0); break;
+        case ActRulers: self->canvas_->setShowRulers(!self->canvas_->showRulers()); break;
+        case ActClearGuides: self->canvas_->clearGuides(); break;
         case ActAnalyze: self->openPreview(1); break;
         case ActComputeAuto: self->setComputeMode(0); break;
         case ActComputeCpu: self->setComputeMode(1); break;

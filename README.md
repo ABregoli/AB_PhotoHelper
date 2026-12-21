@@ -31,6 +31,11 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   compatibili con dati e prezzo; un clic monta la scelta sul punto di scatto.
 - **Grafica curata**: pulsanti e campi arrotondati, intestazioni sfumate, oggetti sul piano con ombre,
   sfumature e fasci di luce che si attenuano con la distanza, sfondo "da studio".
+- **Righelli e guide** (menu *Visualizza*, Ctrl+Maiusc+R): righelli in metri sul bordo del piano, con
+  tacche che si adattano allo zoom. Trascinando da un righello si inserisce una guida (orizzontale dal
+  righello in alto, verticale da quello a sinistra); gli elementi si agganciano alle guide, che si
+  spostano trascinandole e si eliminano riportandole sul righello. Le guide sono salvate nella scena.
+  Con il tasto destro si usa il **metro**: distanza e angolo tra due punti o tra due elementi.
 - **Mappa della luce** (menu *Visualizza*, Ctrl+L): EV su tutto il piano, calcolato pixel per pixel.
 - **Elaborazione su GPU** (menu *Elaborazione*): Automatica, Solo CPU o GPU (OpenCL). OpenCL viene
   caricato a runtime dai driver della scheda video: se manca, l'app usa la CPU senza errori.
@@ -49,6 +54,9 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   riduzione rumore, nitidezza, alte luci tagliate), il **RAW** con sviluppo neutro (circa 1 stop in più
   nelle alte luci, esposizione e bianco correggibili dopo lo scatto) oppure i due affiancati con un
   divisore trascinabile. Simula profondità di campo, mosso, rumore ISO e dominanti di colore.
+  Risoluzione fino a 4K (3840 px, predefinita Full HD 1920 px, oppure quella della finestra con
+  antialiasing 2x), zoom al 100% con doppio clic, salvataggio dell'immagine alla risoluzione scelta;
+  cambiando bilanciamento o sviluppo del RAW l'immagine si aggiorna senza rifare il rendering.
   È una ricostruzione 3D semplificata (figure e pannelli stilizzati), non un rendering fotorealistico.
 - **Analisi di una foto scattata** (menu *Scatto*, Ctrl+I, oppure `photoHelper foto.jpg`): carica un
   JPEG, PNG, BMP o un RAW (CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF, PEF...; del RAW si analizza

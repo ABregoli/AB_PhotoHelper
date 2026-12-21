@@ -11,6 +11,7 @@
 #include "ai/SettingsEngine.h"
 #include "core/PhotoAnalysis.h"
 #include "core/Scene.h"
+#include "core/ShotRender.h"
 
 #include <FL/Fl_Double_Window.H>
 
@@ -71,6 +72,10 @@ private:
     // Anteprima
     ShotView* shot_;
     Fl_Choice* viewMode_;
+    Fl_Choice* resolution_;
+    Fl_Choice* zoom_;
+    LinearShot linear_;      // ultimo rendering del sensore, riusato se cambia solo lo sviluppo
+    bool linearDirty_ = true;
     Fl_Choice* aperture_;
     Fl_Choice* shutter_;
     Fl_Choice* iso_;

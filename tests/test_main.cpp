@@ -206,6 +206,8 @@ void testSaveLoad() {
     p.subjectDepthM = 0.4;
     SceneElement& cam = addCamera(s, 0, 0, "Canon EF 50mm f/1.8 STM");
     cam.tripod = true;
+    s.guidesX = {1.5, -0.25};
+    s.guidesY = {2.0};
     const std::string path = "photohelper_test_scene.phs";
     CHECK(s.save(path));
     Scene loaded;
@@ -217,6 +219,10 @@ void testSaveLoad() {
     const SceneElement* sp = loaded.shootPoint();
     CHECK(sp && sp->tripod && sp->lensIndex == cam.lensIndex);
     CHECK(std::fabs(loaded.elements()[0].subjectDepthM - 0.4) < 1e-9);
+    CHECK(loaded.guidesX.size() == 2 && loaded.guidesY.size() == 1);
+    CHECK(std::fabs(loaded.guidesX[1] + 0.25) < 1e-9 && std::fabs(loaded.guidesY[0] - 2.0) < 1e-9);
+    loaded.clear();
+    CHECK(loaded.guidesX.empty() && loaded.guidesY.empty());
 }
 
 void testUpdater() {
@@ -393,6 +399,13 @@ void testShotRender() {
     kelvinToRgb(3000, warm);
     kelvinToRgb(8000, cold);
     CHECK(warm[0] / warm[2] > 1.5 && cold[0] / cold[2] < 1.0);
+    // Sovracampionamento e sviluppo separato: stesso risultato di renderShot, esposizione simile.
+    const LinearShot lin = renderLinear(s, st, 240, 160, 2);
+    CHECK(lin.width == 240 && lin.lin.size() == 240u * 160 * 3);
+    const RenderedShot dev = develop(lin, st);
+    CHECK(std::fabs(meanOf(dev.jpeg) - mOk) < 6);
+    const RenderedShot big = renderShot(s, st, 960, 640);
+    CHECK(big.jpeg.size() == 960u * 640 * 3 && std::fabs(meanOf(big.jpeg) - mOk) < 8);
     // Senza punto di scatto non c'è immagine.
     Scene empty;
     CHECK(renderShot(empty, st, 100, 100).jpeg.empty());

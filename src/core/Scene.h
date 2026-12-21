@@ -110,6 +110,9 @@ public:
     double ambientLuxValue() const { return ambientLuxOverride >= 0 ? ambientLuxOverride : ambientLux(ambient); }
     int ambientKelvin() const;
 
+    // Guide del piano di lavoro (righelli): linee verticali a x costante e orizzontali a y costante, in metri.
+    std::vector<double> guidesX, guidesY;
+
     bool save(const std::string& path) const;
     bool load(const std::string& path);
 

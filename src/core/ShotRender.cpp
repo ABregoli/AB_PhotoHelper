@@ -111,29 +111,30 @@ double sCurve(double v) {
 }
 
 // Sfocatura a box con raggio variabile per pixel (tabella delle somme).
-void variableBlur(std::vector<double>& img, int w, int h, const std::vector<float>& radius) {
-    std::vector<double> sat(static_cast<size_t>(w + 1) * (h + 1) * 3, 0.0);
-    auto S = [&](int x, int y, int c) -> double& { return sat[(static_cast<size_t>(y) * (w + 1) + x) * 3 + c]; };
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x)
-            for (int c = 0; c < 3; ++c)
-                S(x + 1, y + 1, c) = img[(static_cast<size_t>(y) * w + x) * 3 + c] + S(x, y + 1, c) + S(x + 1, y, c) - S(x, y, c);
-    std::vector<double> out(img.size());
-    for (int y = 0; y < h; ++y)
-        for (int x = 0; x < w; ++x) {
-            const int r = static_cast<int>(radius[static_cast<size_t>(y) * w + x] + 0.5f);
-            const int x0 = std::max(0, x - r), x1 = std::min(w, x + r + 1), y0 = std::max(0, y - r), y1 = std::min(h, y + r + 1);
-            const double area = double(x1 - x0) * (y1 - y0);
-            for (int c = 0; c < 3; ++c)
-                out[(static_cast<size_t>(y) * w + x) * 3 + c] = (S(x1, y1, c) - S(x0, y1, c) - S(x1, y0, c) + S(x0, y0, c)) / area;
-        }
+void variableBlur(std::vector<float>& img, int w, int h, const std::vector<float>& radius) {
+    // Un canale alla volta: la tabella delle somme resta in double senza occupare troppa memoria.
+    std::vector<double> sat(static_cast<size_t>(w + 1) * (h + 1), 0.0);
+    std::vector<float> out(img.size());
+    auto S = [&](int x, int y) -> double& { return sat[static_cast<size_t>(y) * (w + 1) + x]; };
+    for (int c = 0; c < 3; ++c) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+                S(x + 1, y + 1) = img[(static_cast<size_t>(y) * w + x) * 3 + c] + S(x, y + 1) + S(x + 1, y) - S(x, y);
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x) {
+                const int r = static_cast<int>(radius[static_cast<size_t>(y) * w + x] + 0.5f);
+                const int x0 = std::max(0, x - r), x1 = std::min(w, x + r + 1), y0 = std::max(0, y - r), y1 = std::min(h, y + r + 1);
+                const double area = double(x1 - x0) * (y1 - y0);
+                out[(static_cast<size_t>(y) * w + x) * 3 + c] = static_cast<float>((S(x1, y1) - S(x0, y1) - S(x1, y0) + S(x0, y0)) / area);
+            }
+    }
     img.swap(out);
 }
 
 // Mosso orizzontale sui pixel indicati dalla maschera.
-void motionBlur(std::vector<double>& img, int w, int h, const std::vector<uint8_t>& mask, int radius) {
+void motionBlur(std::vector<float>& img, int w, int h, const std::vector<uint8_t>& mask, int radius) {
     if (radius < 1) return;
-    std::vector<double> out = img;
+    std::vector<float> out = img;
     for (int y = 0; y < h; ++y)
         for (int x = 0; x < w; ++x) {
             if (!mask[static_cast<size_t>(y) * w + x]) continue;
@@ -144,7 +145,7 @@ void motionBlur(std::vector<double>& img, int w, int h, const std::vector<uint8_
                 for (int c = 0; c < 3; ++c) acc[c] += img[(static_cast<size_t>(y) * w + xx) * 3 + c];
                 ++n;
             }
-            for (int c = 0; c < 3; ++c) out[(static_cast<size_t>(y) * w + x) * 3 + c] = acc[c] / n;
+            for (int c = 0; c < 3; ++c) out[(static_cast<size_t>(y) * w + x) * 3 + c] = static_cast<float>(acc[c] / n);
         }
     img.swap(out);
 }
@@ -171,8 +172,9 @@ void kelvinToRgb(double kelvin, double rgb[3]) {
     for (int i = 0; i < 3; ++i) rgb[i] /= gnorm;
 }
 
-RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H) {
-    RenderedShot out;
+LinearShot renderLinear(const Scene& scene, const ShotSettings& st, int W, int H, int supersample) {
+    LinearShot out;
+    const int ss = std::clamp(supersample, 1, 4);
     out.width = W;
     out.height = H;
     const SceneElement* sp = scene.shootPoint();
@@ -231,13 +233,20 @@ RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H
     const double luxCorrect = 2.5 * std::pow(2.0, evSet);
     const bool flashFires = scene.goal != ShootGoal::Video;
 
-    std::vector<double> lin(static_cast<size_t>(W) * H * 3);
+    std::vector<float> lin(static_cast<size_t>(W) * H * 3);
     std::vector<float> depth(static_cast<size_t>(W) * H);
     std::vector<uint8_t> subjectMask(static_cast<size_t>(W) * H);
     auto renderRows = [&](int yStart, int yStep) {
         for (int py = yStart; py < H; py += yStep) {
             for (int px = 0; px < W; ++px) {
-                const double u = (2.0 * (px + 0.5) / W - 1) * halfW, v = (1 - 2.0 * (py + 0.5) / H) * halfH;
+              // Sovracampionamento ss x ss per pixel (bordi senza scalettature).
+              V3 acc{0, 0, 0};
+              double distC = 0;
+              Layer layerC = Layer::Background;
+              for (int sy = 0; sy < ss; ++sy)
+              for (int sx = 0; sx < ss; ++sx) {
+                const double u = (2.0 * (px + (sx + 0.5) / ss) / W - 1) * halfW;
+                const double v = (1 - 2.0 * (py + (sy + 0.5) / ss) / H) * halfH;
                 const V3 d = norm(fwd + right * u + up * v);
                 Hit h;
                 // Pavimento.
@@ -349,13 +358,20 @@ RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H
                     color = {h.albedo.x * light.x + h.emission.x, h.albedo.y * light.y + h.emission.y,
                              h.albedo.z * light.z + h.emission.z};
                 }
+                acc = acc + color;
+                if (sx == ss / 2 && sy == ss / 2) {
+                    distC = dist;
+                    layerC = h.layer;
+                }
+              }
                 const size_t i = static_cast<size_t>(py) * W + px;
                 // Lineare del sensore: 0.18 = grigio medio correttamente esposto.
-                lin[i * 3 + 0] = color.x / luxCorrect;
-                lin[i * 3 + 1] = color.y / luxCorrect;
-                lin[i * 3 + 2] = color.z / luxCorrect;
-                depth[i] = static_cast<float>(dist);
-                subjectMask[i] = h.layer == Layer::Subject ? 1 : 0;
+                const double inv = 1.0 / (ss * ss * luxCorrect);
+                lin[i * 3 + 0] = static_cast<float>(acc.x * inv);
+                lin[i * 3 + 1] = static_cast<float>(acc.y * inv);
+                lin[i * 3 + 2] = static_cast<float>(acc.z * inv);
+                depth[i] = static_cast<float>(distC);
+                subjectMask[i] = layerC == Layer::Subject ? 1 : 0;
             }
         }
     };
@@ -371,18 +387,19 @@ RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H
     for (size_t i = 0; i < depth.size(); ++i) {
         const double dmm = depth[i] * 1000.0;
         const double cocMm = (fMm * fMm / (st.aperture * (s - fMm))) * std::fabs(dmm - s) / dmm;
-        const double r = std::min(25.0, cocMm / cam.sensorWidthMm * W / 2);
+        const double r = std::min(W / 30.0, cocMm / cam.sensorWidthMm * W / 2);
         radius[i] = static_cast<float>(r);
         maxR = std::max(maxR, r);
     }
     if (maxR > 0.6) variableBlur(lin, W, H, radius);
 
-    // Mosso del soggetto e della fotocamera.
+    // Mosso del soggetto e della fotocamera (lunghezza in proporzione alla risoluzione).
+    const double pxScale = W / 600.0;
     const bool flashUsed = flashFires && std::any_of(lights.begin(), lights.end(), [](const LightSrc& l) { return l.flash; });
     if (subject && subject->motion != Motion::Still && !flashUsed) {
         const double limit = subject->motion == Motion::Slow ? 1.0 / 250 : subject->motion == Motion::Fast ? 1.0 / 500 : 1.0 / 1000;
         if (st.shutterS > limit) {
-            const int r = std::min(30, static_cast<int>(2 * st.shutterS / limit));
+            const int r = static_cast<int>(std::min(30.0, 2 * st.shutterS / limit) * pxScale);
             motionBlur(lin, W, H, subjectMask, r);
             out.notes.push_back("Soggetto mosso: il tempo è più lungo di " + SettingsEngine::formatShutter(limit) + ".");
         }
@@ -393,7 +410,7 @@ RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H
         const double handheld = (1.0 / (focal * cam.cropFactor())) * std::pow(2.0, std::min(stab, 4.0));
         if (st.shutterS > handheld * 1.5) {
             std::vector<uint8_t> all(subjectMask.size(), 1);
-            motionBlur(lin, W, H, all, std::min(20, static_cast<int>(st.shutterS / handheld)));
+            motionBlur(lin, W, H, all, static_cast<int>(std::min(20.0, st.shutterS / handheld) * pxScale));
             out.notes.push_back("Foto mossa: tempo troppo lungo a mano libera.");
         }
     }
@@ -403,11 +420,25 @@ RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H
     std::normal_distribution<double> gauss(0.0, 1.0);
     const double gain = st.iso / static_cast<double>(cam.baseIso);
     const double readNoise = 0.0015 * gain * std::sqrt(1600.0 / std::max(400, cam.usableIso));
-    std::vector<double> noise(lin.size());
+    std::vector<float> noise(lin.size());
     for (size_t i = 0; i < lin.size(); ++i) {
-        const double shot = std::sqrt(std::max(0.0, lin[i]) * 0.0004 * gain);
-        noise[i] = gauss(rng) * (readNoise + shot);
+        const double shot = std::sqrt(std::max(0.0, static_cast<double>(lin[i])) * 0.0004 * gain);
+        noise[i] = static_cast<float>(gauss(rng) * (readNoise + shot));
     }
+    out.lin = std::move(lin);
+    out.noise = std::move(noise);
+    return out;
+}
+
+RenderedShot develop(const LinearShot& ls, const ShotSettings& st) {
+    RenderedShot out;
+    out.width = ls.width;
+    out.height = ls.height;
+    out.notes = ls.notes;
+    const int W = ls.width, H = ls.height;
+    const std::vector<float>& lin = ls.lin;
+    const std::vector<float>& noise = ls.noise;
+    if (lin.empty() || W <= 0 || H <= 0) return out;
 
     // Bilanciamento del bianco: si divide per il colore della sorgente scelta.
     auto wbGains = [](int k, double g[3]) {
@@ -480,6 +511,10 @@ RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H
             }
     out.jpeg.swap(sharp);
     return out;
+}
+
+RenderedShot renderShot(const Scene& scene, const ShotSettings& st, int W, int H, int supersample) {
+    return develop(renderLinear(scene, st, W, H, supersample), st);
 }
 
 }  // namespace ph

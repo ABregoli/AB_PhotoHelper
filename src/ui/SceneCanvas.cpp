@@ -142,14 +142,54 @@ int SceneCanvas::handle(int event) {
             return 1;
         }
         case FL_ENTER:
-        case FL_MOVE:
+        case FL_MOVE: {
+            const int ex = Fl::event_x(), ey = Fl::event_y();
+            bool vertical = false;
+            if (inTopRuler(ex, ey)) fl_cursor(FL_CURSOR_NS);
+            else if (inLeftRuler(ex, ey)) fl_cursor(FL_CURSOR_WE);
+            else if (!hitTest(ex, ey) && guideAt(ex, ey, vertical) >= 0) fl_cursor(vertical ? FL_CURSOR_WE : FL_CURSOR_NS);
+            else fl_cursor(FL_CURSOR_DEFAULT);
+            return 1;
+        }
+        case FL_LEAVE:
+            fl_cursor(FL_CURSOR_DEFAULT);
             return 1;
         case FL_FOCUS:
         case FL_UNFOCUS:
             return 1;
         case FL_PUSH: {
             take_focus();
+            const int ex = Fl::event_x(), ey = Fl::event_y();
+            if (Fl::event_button() == FL_LEFT_MOUSE && (inTopRuler(ex, ey) || inLeftRuler(ex, ey))) {
+                // Nuova guida trascinata fuori dal righello: dal righello in alto una orizzontale.
+                dragGuideVertical_ = inLeftRuler(ex, ey);
+                auto& list = dragGuideVertical_ ? scene_.guidesX : scene_.guidesY;
+                list.push_back(dragGuideVertical_ ? toSceneX(ex) : toSceneY(ey));
+                dragGuide_ = static_cast<int>(list.size()) - 1;
+                redraw();
+                return 1;
+            }
+            if (Fl::event_button() == FL_RIGHT_MOUSE) {
+                // Metro: dal punto premuto al punto rilasciato, agganciato ai centri degli elementi.
+                measuring_ = hasMeasure_ = true;
+                measX0_ = measX1_ = toSceneX(ex);
+                measY0_ = measY1_ = toSceneY(ey);
+                if (const SceneElement* e = scene_.find(hitTest(ex, ey))) measX0_ = measX1_ = e->x, measY0_ = measY1_ = e->y;
+                redraw();
+                return 1;
+            }
             if (Fl::event_button() == FL_LEFT_MOUSE) {
+                if (hasMeasure_) {
+                    hasMeasure_ = false;
+                    redraw();
+                }
+                bool vertical = false;
+                const int g = hitTest(ex, ey) ? -1 : guideAt(ex, ey, vertical);
+                if (g >= 0) {
+                    dragGuide_ = g;
+                    dragGuideVertical_ = vertical;
+                    return 1;
+                }
                 const int id = hitTest(Fl::event_x(), Fl::event_y());
                 select(id);
                 if (id) {
@@ -169,6 +209,26 @@ int SceneCanvas::handle(int event) {
             return 1;
         }
         case FL_DRAG:
+            if (dragGuide_ >= 0) {
+                auto& list = dragGuideVertical_ ? scene_.guidesX : scene_.guidesY;
+                double v = dragGuideVertical_ ? toSceneX(Fl::event_x()) : toSceneY(Fl::event_y());
+                if (Fl::event_state(FL_SHIFT)) v = std::round(v * 4) / 4;
+                list[dragGuide_] = v;
+                redraw();
+                return 1;
+            }
+            if (measuring_) {
+                measX1_ = toSceneX(Fl::event_x());
+                measY1_ = toSceneY(Fl::event_y());
+                if (const SceneElement* e = scene_.find(hitTest(Fl::event_x(), Fl::event_y()))) measX1_ = e->x, measY1_ = e->y;
+                else if (Fl::event_state(FL_SHIFT)) {
+                    // Maiuscolo: solo orizzontale o verticale.
+                    if (std::fabs(measX1_ - measX0_) > std::fabs(measY1_ - measY0_)) measY1_ = measY0_;
+                    else measX1_ = measX0_;
+                }
+                redraw();
+                return 1;
+            }
             if (dragging_) {
                 if (SceneElement* e = scene_.find(selectedId_)) {
                     e->x = toSceneX(Fl::event_x() - dragDx_);
@@ -177,6 +237,7 @@ int SceneCanvas::handle(int event) {
                         e->x = std::round(e->x * 4) / 4;
                         e->y = std::round(e->y * 4) / 4;
                     }
+                    snapToGuides(*e);
                     changed();
                 }
             } else if (panning_) {
@@ -186,6 +247,18 @@ int SceneCanvas::handle(int event) {
             }
             return 1;
         case FL_RELEASE:
+            if (dragGuide_ >= 0) {
+                // Guida riportata sul righello (o fuori dal piano): eliminata.
+                const int ex = Fl::event_x(), ey = Fl::event_y();
+                const bool outside = ex < x() || ey < y() || ex >= x() + w() || ey >= y() + h();
+                if (outside || (dragGuideVertical_ ? ex < x() + kRuler : ey < y() + kRuler)) {
+                    auto& list = dragGuideVertical_ ? scene_.guidesX : scene_.guidesY;
+                    list.erase(list.begin() + dragGuide_);
+                }
+                dragGuide_ = -1;
+                redraw();
+            }
+            measuring_ = false;
             dragging_ = panning_ = false;
             return 1;
         case FL_MOUSEWHEEL: {
@@ -209,6 +282,11 @@ int SceneCanvas::handle(int event) {
                 scene_.remove(selectedId_);
                 select(0);
                 changed();
+                return 1;
+            }
+            if (Fl::event_key() == FL_Escape && hasMeasure_) {
+                hasMeasure_ = false;
+                redraw();
                 return 1;
             }
             if (Fl::event_key() == FL_Escape && selectedId_) {
@@ -603,7 +681,7 @@ void SceneCanvas::drawLightMap() {
     }
     fl_draw_image(rgb.data(), x(), y(), w(), h(), 3);
     // Legenda.
-    const int lx = x() + w() - 190, ly = y() + 12;
+    const int lx = x() + w() - 190, ly = y() + 12 + (showRulers_ ? kRuler : 0);
     theme::softShadow(lx, ly, 176, 58, 8);
     theme::roundedRect(lx, ly, 176, 58, 8, FL_WHITE);
     for (int i = 0; i < 156; ++i) {
@@ -623,6 +701,184 @@ void SceneCanvas::drawLightMap() {
     fl_color(theme::mutedText());
     const std::string where = "Calcolato su " + lastMapBackend_;
     fl_draw(where.c_str(), lx + 10, ly + 40, 156, 12, FL_ALIGN_CENTER | FL_ALIGN_CLIP);
+}
+
+void SceneCanvas::clearGuides() {
+    scene_.guidesX.clear();
+    scene_.guidesY.clear();
+    redraw();
+}
+
+double SceneCanvas::rulerStep() const {
+    // Tacche principali ad almeno 70 pixel l'una dall'altra.
+    static const double kSteps[] = {0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10, 20};
+    for (double s : kSteps)
+        if (s * scale_ >= 70) return s;
+    return 50;
+}
+
+int SceneCanvas::guideAt(int px, int py, bool& vertical) const {
+    if (px < x() || py < y()) return -1;
+    for (size_t i = 0; i < scene_.guidesX.size(); ++i)
+        if (std::abs(toPxX(scene_.guidesX[i]) - px) <= 4) {
+            vertical = true;
+            return static_cast<int>(i);
+        }
+    for (size_t i = 0; i < scene_.guidesY.size(); ++i)
+        if (std::abs(toPxY(scene_.guidesY[i]) - py) <= 4) {
+            vertical = false;
+            return static_cast<int>(i);
+        }
+    return -1;
+}
+
+void SceneCanvas::snapToGuides(SceneElement& e) const {
+    // Aggancio magnetico entro 8 pixel.
+    const double tol = 8.0 / scale_;
+    for (double g : scene_.guidesX)
+        if (std::fabs(e.x - g) < tol) e.x = g;
+    for (double g : scene_.guidesY)
+        if (std::fabs(e.y - g) < tol) e.y = g;
+}
+
+namespace {
+std::string meters(double v, double step) {
+    char buf[32];
+    if (step >= 1) std::snprintf(buf, sizeof buf, "%.0f", v);
+    else if (step >= 0.25 && std::fabs(v * 2 - std::round(v * 2)) < 1e-6) std::snprintf(buf, sizeof buf, "%.1f", v);
+    else std::snprintf(buf, sizeof buf, "%.2f", v);
+    std::string s = buf;
+    if (s == "-0" || s == "-0.0" || s == "-0.00") s = "0";
+    return s;
+}
+}  // namespace
+
+void SceneCanvas::drawGuides() {
+    const Fl_Color c = fl_rgb_color(0, 160, 200);
+    fl_font(FL_HELVETICA_BOLD, 10);
+    char buf[32];
+    for (size_t i = 0; i < scene_.guidesX.size(); ++i) {
+        const int px = toPxX(scene_.guidesX[i]);
+        const bool active = dragGuide_ == static_cast<int>(i) && dragGuideVertical_;
+        fl_color(c);
+        fl_line_style(active ? FL_SOLID : FL_DASH, active ? 2 : 1);
+        fl_yxline(px, y(), y() + h());
+        fl_line_style(0);
+        std::snprintf(buf, sizeof buf, "x %.2f m", scene_.guidesX[i]);
+        const int tw = static_cast<int>(fl_width(buf)) + 10;
+        const int ty = y() + (showRulers_ ? kRuler : 0) + 4;
+        theme::roundedRect(px + 3, ty, tw, 16, 8, c);
+        fl_color(FL_WHITE);
+        fl_draw(buf, px + 8, ty + 12);
+    }
+    for (size_t i = 0; i < scene_.guidesY.size(); ++i) {
+        const int py = toPxY(scene_.guidesY[i]);
+        const bool active = dragGuide_ == static_cast<int>(i) && !dragGuideVertical_;
+        fl_color(c);
+        fl_line_style(active ? FL_SOLID : FL_DASH, active ? 2 : 1);
+        fl_xyline(x(), py, x() + w());
+        fl_line_style(0);
+        std::snprintf(buf, sizeof buf, "y %.2f m", scene_.guidesY[i]);
+        const int tw = static_cast<int>(fl_width(buf)) + 10;
+        const int tx = x() + (showRulers_ ? kRuler : 0) + 4;
+        theme::roundedRect(tx, py - 19, tw, 16, 8, c);
+        fl_color(FL_WHITE);
+        fl_draw(buf, tx + 5, py - 7);
+    }
+}
+
+void SceneCanvas::drawMeasure() {
+    if (!hasMeasure_) return;
+    const int x0 = toPxX(measX0_), y0 = toPxY(measY0_), x1 = toPxX(measX1_), y1 = toPxY(measY1_);
+    const Fl_Color c = fl_rgb_color(230, 90, 30);
+    fl_color(c);
+    fl_line_style(FL_SOLID, 2);
+    fl_line(x0, y0, x1, y1);
+    fl_line_style(0);
+    // Estremi a "T" perpendicolari al metro.
+    const double len = std::hypot(x1 - x0, y1 - y0);
+    if (len > 1) {
+        const double nx = -(y1 - y0) / len * 7, ny = (x1 - x0) / len * 7;
+        fl_line_style(FL_SOLID, 2);
+        fl_line(static_cast<int>(x0 - nx), static_cast<int>(y0 - ny), static_cast<int>(x0 + nx), static_cast<int>(y0 + ny));
+        fl_line(static_cast<int>(x1 - nx), static_cast<int>(y1 - ny), static_cast<int>(x1 + nx), static_cast<int>(y1 + ny));
+        fl_line_style(0);
+    }
+    const double d = std::hypot(measX1_ - measX0_, measY1_ - measY0_);
+    char buf[64];
+    double deg = std::atan2(-(measY1_ - measY0_), measX1_ - measX0_) * 180 / kPi;
+    if (std::fabs(deg) < 0.5) deg = 0;  // niente "-0°"
+    std::snprintf(buf, sizeof buf, "%.2f m  \xC2\xB7  %.0f\xC2\xB0", d, deg);
+    fl_font(FL_HELVETICA_BOLD, 12);
+    const int tw = static_cast<int>(fl_width(buf)) + 16;
+    const int mx = (x0 + x1) / 2 - tw / 2, my = (y0 + y1) / 2 - 26;
+    theme::softShadow(mx, my, tw, 20, 10);
+    theme::roundedRect(mx, my, tw, 20, 10, c);
+    fl_color(FL_WHITE);
+    fl_draw(buf, mx + 8, my + 14);
+}
+
+void SceneCanvas::drawRulers() {
+    const int R = kRuler;
+    const Fl_Color bg1 = fl_rgb_color(250, 251, 253), bg2 = fl_rgb_color(232, 236, 242);
+    const Fl_Color tick = fl_rgb_color(110, 116, 128), border = fl_rgb_color(196, 202, 212);
+    theme::verticalGradient(x(), y(), w(), R, bg1, bg2);
+    fl_color(bg2);
+    fl_rectf(x(), y() + R, R, h() - R);
+    fl_color(border);
+    fl_xyline(x(), y() + R - 1, x() + w());
+    fl_yxline(x() + R - 1, y(), y() + h());
+
+    const double major = rulerStep();
+    const int sub = (major == 0.25 || major == 2 || major == 0.2 || major == 20) ? 4 : (major == 1 || major == 10 || major == 0.1) ? 10 : 5;
+    const double minor = major / sub;
+    fl_font(FL_HELVETICA, 10);
+    // Righello in alto: x.
+    fl_push_clip(x() + R, y(), w() - R, R);
+    for (double v = std::floor(toSceneX(x() + R) / minor) * minor; toPxX(v) <= x() + w(); v += minor) {
+        const long k = std::lround(v / minor);
+        const int px = toPxX(v);
+        const bool isMajor = k % sub == 0, isHalf = sub % 2 == 0 && k % (sub / 2) == 0;
+        fl_color(tick);
+        fl_yxline(px, y() + R - (isMajor ? 14 : isHalf ? 9 : 5), y() + R - 1);
+        if (isMajor) {
+            fl_color(theme::text());
+            fl_draw(meters(k * minor, major).c_str(), px + 3, y() + 11);
+        }
+    }
+    fl_pop_clip();
+    // Righello a sinistra: y, con le etichette ruotate.
+    fl_push_clip(x(), y() + R, R, h() - R);
+    for (double v = std::floor(toSceneY(y() + R) / minor) * minor; toPxY(v) <= y() + h(); v += minor) {
+        const long k = std::lround(v / minor);
+        const int py = toPxY(v);
+        const bool isMajor = k % sub == 0, isHalf = sub % 2 == 0 && k % (sub / 2) == 0;
+        fl_color(tick);
+        fl_xyline(x() + R - (isMajor ? 14 : isHalf ? 9 : 5), py, x() + R - 1);
+        if (isMajor) {
+            fl_color(theme::text());
+            fl_draw(90, meters(k * minor, major).c_str(), x() + 11, py - 3);
+        }
+    }
+    fl_pop_clip();
+    // Guide segnate sui righelli.
+    fl_color(fl_rgb_color(0, 160, 200));
+    for (double g : scene_.guidesX) {
+        const int px = toPxX(g);
+        if (px > x() + R) fl_polygon(px - 5, y() + R - 7, px + 5, y() + R - 7, px, y() + R - 1);
+    }
+    for (double g : scene_.guidesY) {
+        const int py = toPxY(g);
+        if (py > y() + R) fl_polygon(x() + R - 7, py - 5, x() + R - 7, py + 5, x() + R - 1, py);
+    }
+    // Angolo: unità di misura.
+    theme::verticalGradient(x(), y(), R, R, bg1, bg2);
+    fl_color(border);
+    fl_xyline(x(), y() + R - 1, x() + R - 1);
+    fl_yxline(x() + R - 1, y(), y() + R - 1);
+    fl_color(theme::mutedText());
+    fl_font(FL_HELVETICA_BOLD, 10);
+    fl_draw("m", x(), y(), R, R, FL_ALIGN_CENTER);
 }
 
 void SceneCanvas::draw() {
@@ -652,7 +908,7 @@ void SceneCanvas::draw() {
         const char* msg = "Trascina qui luci, schermi, soggetti e il punto di scatto dall'elenco a sinistra";
         fl_draw(msg, x(), y() + h() / 2 - 20, w(), 20, FL_ALIGN_CENTER);
         fl_font(FL_HELVETICA, 12);
-        fl_draw("Clic per selezionare  \xC2\xB7  trascina per spostare  \xC2\xB7  rotellina per ruotare  \xC2\xB7  Ctrl+rotellina per lo zoom  \xC2\xB7  Canc per eliminare",
+        fl_draw("Clic per selezionare  \xC2\xB7  trascina per spostare  \xC2\xB7  rotellina per ruotare  \xC2\xB7  Ctrl+rotellina per lo zoom  \xC2\xB7  tasto destro: metro  \xC2\xB7  trascina dai righelli per una guida",
                 x(), y() + h() / 2 + 6, w(), 20, FL_ALIGN_CENTER);
     }
     if (dropX_ >= 0) {
@@ -661,16 +917,20 @@ void SceneCanvas::draw() {
         fl_arc(dropX_ - 20, dropY_ - 20, 40, 40, 0, 360);
         fl_line_style(0);
     }
+    drawGuides();
+    drawMeasure();
     if (!overlay_.empty()) {
         fl_font(FL_HELVETICA_BOLD, 13);
         int tw = 0, th = 0;
         fl_measure(overlay_.c_str(), tw, th);
-        const int bx = x() + 12, by = y() + 12;
+        const int off = showRulers_ ? kRuler : 0;
+        const int bx = x() + 12 + off, by = y() + 12 + off;
         theme::softShadow(bx, by, tw + 24, th + 14, 9);
         theme::verticalGradient(bx, by, tw + 24, th + 14, theme::headerTop(), theme::headerBottom(), 9);
         fl_color(FL_WHITE);
         fl_draw(overlay_.c_str(), bx + 12, by + 7, tw, th, FL_ALIGN_LEFT | FL_ALIGN_TOP);
     }
+    if (showRulers_) drawRulers();
     fl_pop_clip();
 }
 

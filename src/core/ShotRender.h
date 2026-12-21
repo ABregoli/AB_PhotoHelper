@@ -38,7 +38,20 @@ struct RenderedShot {
     std::vector<std::string> notes;
 };
 
-RenderedShot renderShot(const Scene& scene, const ShotSettings& settings, int width, int height);
+// Immagine lineare del sensore, già con sfocato, mosso e rumore: dipende da diaframma, tempo e ISO,
+// non dal bilanciamento del bianco né dallo sviluppo del RAW. Così, cambiando solo questi, basta
+// rifare develop() senza ricalcolare la scena.
+struct LinearShot {
+    int width = 0, height = 0;
+    std::vector<float> lin;    // RGB lineare, 0.18 = grigio medio
+    std::vector<float> noise;  // rumore del sensore per ogni campione
+    std::vector<std::string> notes;
+};
+
+// supersample: campioni per lato di ogni pixel (1..4) per bordi senza scalettature.
+LinearShot renderLinear(const Scene& scene, const ShotSettings& settings, int width, int height, int supersample = 1);
+RenderedShot develop(const LinearShot& shot, const ShotSettings& settings);
+RenderedShot renderShot(const Scene& scene, const ShotSettings& settings, int width, int height, int supersample = 1);
 
 // Colore (RGB lineare normalizzato, verde = 1) di una sorgente alla temperatura indicata.
 void kelvinToRgb(double kelvin, double rgb[3]);

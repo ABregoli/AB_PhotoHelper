@@ -1,6 +1,8 @@
 #pragma once
 // Piano di lavoro: mostra la scena vista dall'alto, accetta elementi trascinati dalla palette,
 // permette di selezionarli, spostarli (trascinamento) e ruotarli (rotellina del mouse).
+// Righelli in metri sui bordi: trascinando da un righello si inserisce una guida (gli elementi si
+// agganciano alle guide), riportandola sul righello la si elimina. Tasto destro: metro per misurare.
 
 #include "core/Scene.h"
 
@@ -23,6 +25,10 @@ public:
     void resetView();
     void setShowLightMap(bool on) { showLightMap_ = on; redraw(); }
     bool showLightMap() const { return showLightMap_; }
+    void setShowRulers(bool on) { showRulers_ = on; redraw(); }
+    bool showRulers() const { return showRulers_; }
+    void clearGuides();
+    static constexpr int kRuler = 22;  // spessore dei righelli in pixel
     // Aggiunge un elemento al centro della vista (doppio clic nella palette).
     void addAtCenter(ElementKind kind);
 
@@ -46,6 +52,14 @@ private:
     void drawCone(const SceneElement& e);
     void drawBeam(const SceneElement& e);
     void addFromDrop(const char* text, int px, int py);
+    void drawRulers();
+    void drawGuides();
+    void drawMeasure();
+    double rulerStep() const;           // distanza tra le tacche principali (m)
+    int guideAt(int px, int py, bool& vertical) const;
+    bool inTopRuler(int px, int py) const { return showRulers_ && py < y() + kRuler && px >= x() + kRuler; }
+    bool inLeftRuler(int px, int py) const { return showRulers_ && px < x() + kRuler && py >= y() + kRuler; }
+    void snapToGuides(SceneElement& e) const;
     void changed();
 
     Scene& scene_;
@@ -61,6 +75,13 @@ private:
     std::string overlay_;
     bool showLightMap_ = false;
     std::string lastMapBackend_;
+    bool showRulers_ = true;
+    // Guida trascinata: indice in scene_.guidesX (verticale) o guidesY (orizzontale), -1 = nessuna.
+    int dragGuide_ = -1;
+    bool dragGuideVertical_ = false;
+    // Metro (tasto destro): estremi in metri.
+    bool measuring_ = false, hasMeasure_ = false;
+    double measX0_ = 0, measY0_ = 0, measX1_ = 0, measY1_ = 0;
 };
 
 }  // namespace ph
