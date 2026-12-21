@@ -88,6 +88,32 @@ jobs:
       - name: Test
         run: .\photohelper_tests.exe
 
+  msvc:
+    # Compilazione con Visual Studio (MSVC) e FLTK da vcpkg, come in Visual Studio sul PC.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache vcpkg
+        uses: actions/cache@v4
+        with:
+          path: C:\vcpkg_cache
+          key: vcpkg-fltk-x64-windows-v1
+      - name: FLTK (vcpkg)
+        shell: pwsh
+        env:
+          VCPKG_DEFAULT_BINARY_CACHE: C:\vcpkg_cache
+        run: |
+          New-Item -ItemType Directory -Force C:\vcpkg_cache | Out-Null
+          & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install fltk:x64-windows
+      - name: Compila e testa (Debug e Release)
+        shell: pwsh
+        run: |
+          cmake -S . -B build-msvc -G "Visual Studio 17 2022" -A x64 "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake"
+          cmake --build build-msvc --config Debug --parallel
+          cmake --build build-msvc --config Release --parallel
+          ctest --test-dir build-msvc -C Debug --output-on-failure
+          ctest --test-dir build-msvc -C Release --output-on-failure
+
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows, windows-test]

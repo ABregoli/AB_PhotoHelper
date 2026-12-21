@@ -45,6 +45,11 @@ target_compile_definitions(photohelper_core PUBLIC
   PHOTOHELPER_UPDATE_REPO="${PHOTOHELPER_UPDATE_REPO}")
 if(WIN32)
   target_link_libraries(photohelper_core PUBLIC urlmon wininet)
+  # windows.h (incluso anche da FLTK) definisce le macro min/max che rompono std::min/std::max.
+  target_compile_definitions(photohelper_core PUBLIC NOMINMAX)
+endif()
+if(MSVC)
+  target_compile_definitions(photohelper_core PUBLIC _CRT_SECURE_NO_WARNINGS _USE_MATH_DEFINES)
 endif()
 if(MSVC)
   target_compile_options(photohelper_core PRIVATE /W4 /utf-8)

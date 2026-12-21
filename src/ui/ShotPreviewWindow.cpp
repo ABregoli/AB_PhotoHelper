@@ -1,3 +1,7 @@
+// Prima di qualsiasi include: windows.h (incluso da alcuni header FLTK) non deve definire le macro min e max.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "ShotPreviewWindow.h"
 
 #include "Theme.h"

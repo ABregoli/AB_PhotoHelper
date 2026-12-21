@@ -1,5 +1,9 @@
 // photoHelper - assistente per le impostazioni fotografiche (C++ / FLTK)
 
+// Prima di qualsiasi include: windows.h (incluso da alcuni header FLTK) non deve definire le macro min e max.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "core/Updater.h"
 #include "ui/MainWindow.h"
 #include "ui/ImageCache.h"

@@ -1,3 +1,7 @@
+// Prima di qualsiasi include: windows.h non deve definire le macro min e max.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include "ImageCache.h"
 
 #include "Icons.h"
