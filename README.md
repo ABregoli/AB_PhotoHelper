@@ -53,6 +53,8 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   `tools/ai/finetune_lora.py`) funziona anche la *Domanda libera*, con la scena come contesto.
   Dataset e script di addestramento in [`tools/ai`](tools/ai/README.md)
   (`photoHelper --genera-dataset dataset.jsonl 50000`).
+
+![Assistente AI locale](docs/assistente.png)
 - **Libreria modificabile**: nel catalogo si aggiungono, duplicano, modificano ed eliminano fotocamere e
   obiettivi con una scheda dei parametri (sensore, ISO, stabilizzazione, tempi, focale, apertura,
   prezzo...) e una foto personalizzata (PNG, JPEG, BMP, GIF). Le modifiche sono salvate in

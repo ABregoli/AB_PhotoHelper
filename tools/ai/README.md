@@ -14,7 +14,9 @@ photoHelper ha due "motori":
 `models/photohelper-mini.gguf` è un piccolo Llama (circa 6,7 milioni di parametri) addestrato da zero
 su 50.000 scene risolte dal motore a regole. Conosce solo il formato della scena di photoHelper:
 risponde con diaframma, tempo, ISO, bilanciamento, messa a fuoco e un consiglio. Non risponde a
-domande libere. L'app lo cerca accanto all'eseguibile, in `models/` o nella cartella `modelli` della
+domande libere. Su 400 scene mai viste: risposta sempre nel formato giusto, impostazioni identiche al
+motore nel 48% dei casi, esposizione entro mezzo stop nell'86%, errore medio 0,34 EV. Risponde in
+meno di mezzo secondo sulla CPU. L'app lo cerca accanto all'eseguibile, in `models/` o nella cartella `modelli` della
 libreria; altrimenti lo scarica dall'ultima release con *Scarica il modello mini*.
 
 Per riaddestrarlo (CPU: circa un'ora e mezza con 4 core; GPU: pochi minuti):

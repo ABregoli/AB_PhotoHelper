@@ -264,6 +264,8 @@ void AssistantWindow::startGeneration(const std::string& prompt, int maxTokens, 
     answer_.clear();
     error_.clear();
     settingsMode_ = settingsMode;
+    streamed_.clear();
+    streamStart_ = buffer_->length();
     startTime_ = nowSeconds();
     setBusy(true, "Il modello sta scrivendo...");
     worker_ = std::thread([this, prompt, maxTokens, stop] {
@@ -309,15 +311,22 @@ void AssistantWindow::onAwake(void* data) {
         }
     }
     if (!self->busy_) return;
-    // Il testo in streaming si mostra senza il marcatore finale e senza lo spazio iniziale.
+    // Il testo in streaming si mostra senza il marcatore finale e senza gli spazi iniziali delle righe.
     if (!text.empty()) {
-        if (self->buffer_->length() > 0 && self->buffer_->char_at(self->buffer_->length() - 1) == '\n') {
-            const size_t first = text.find_first_not_of(' ');
-            text = first == std::string::npos ? std::string() : text.substr(first);
+        self->streamed_ += text;
+        std::string visible = self->streamed_;
+        const size_t mark = visible.find('<');
+        if (self->settingsMode_ && mark != std::string::npos) visible.erase(mark);
+        std::string clean;
+        bool lineStart = true;
+        for (char c : visible) {
+            if (lineStart && c == ' ') continue;
+            clean += c;
+            lineStart = c == '\n';
         }
-        const size_t mark = text.find('<');
-        if (self->settingsMode_ && mark != std::string::npos) text = text.substr(0, mark);
-        self->append(text);
+        self->buffer_->replace(self->streamStart_, self->buffer_->length(), clean.c_str());
+        self->output_->insert_position(self->buffer_->length());
+        self->output_->show_insert_position();
     }
     if (!finished) return;
     if (self->worker_.joinable()) self->worker_.join();
@@ -330,7 +339,8 @@ void AssistantWindow::onAwake(void* data) {
         if (parseAiAnswer(self->answer_, s)) {
             const double diff = evOf(s.aperture, s.shutterS, s.iso) - evOf(self->rec_.aperture, self->rec_.shutterS, self->rec_.iso);
             char buf[200];
-            std::snprintf(buf, sizeof buf, "\nDifferenza di esposizione tra modello e motore: %+.1f EV (%s).\n", -diff,
+            const double shown = std::fabs(diff) < 0.05 ? 0.0 : -diff;
+            std::snprintf(buf, sizeof buf, "\nDifferenza di esposizione tra modello e motore: %+.1f EV (%s).\n", shown,
                           std::fabs(diff) <= 0.34 ? "in pratica uguale" : std::fabs(diff) <= 1.0 ? "piccola" : "da verificare");
             report += buf;
         } else {

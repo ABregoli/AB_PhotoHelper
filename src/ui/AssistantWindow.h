@@ -83,6 +83,8 @@ private:
     bool finished_ = false;        // il thread ha terminato
     std::string answer_, error_;   // risultato finale
     bool settingsMode_ = false;
+    std::string streamed_;         // testo ricevuto dal modello in questa risposta
+    int streamStart_ = 0;          // dove inizia la risposta nel testo mostrato
     bool busy_ = false;
     double startTime_ = 0;
     std::atomic<bool> stop_{false};
