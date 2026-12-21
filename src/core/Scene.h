@@ -113,6 +113,8 @@ public:
     // Guide del piano di lavoro (righelli): linee verticali a x costante e orizzontali a y costante, in metri.
     std::vector<double> guidesX, guidesY;
 
+    // Contenuto del file .phs (usato anche per capire se la scena è cambiata dall'ultimo salvataggio).
+    std::string toText() const;
     bool save(const std::string& path) const;
     bool load(const std::string& path);
 

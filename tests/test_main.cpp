@@ -221,6 +221,10 @@ void testSaveLoad() {
     CHECK(std::fabs(loaded.elements()[0].subjectDepthM - 0.4) < 1e-9);
     CHECK(loaded.guidesX.size() == 2 && loaded.guidesY.size() == 1);
     CHECK(std::fabs(loaded.guidesX[1] + 0.25) < 1e-9 && std::fabs(loaded.guidesY[0] - 2.0) < 1e-9);
+    // Il testo della scena serve a capire se ci sono modifiche da salvare.
+    CHECK(loaded.toText() == s.toText());
+    loaded.guidesX.push_back(3.0);
+    CHECK(loaded.toText() != s.toText());
     loaded.clear();
     CHECK(loaded.guidesX.empty() && loaded.guidesY.empty());
 }

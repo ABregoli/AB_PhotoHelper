@@ -256,7 +256,7 @@ int SceneCanvas::handle(int event) {
                     list.erase(list.begin() + dragGuide_);
                 }
                 dragGuide_ = -1;
-                redraw();
+                changed();  // le guide fanno parte della scena salvata
             }
             measuring_ = false;
             dragging_ = panning_ = false;
@@ -706,7 +706,7 @@ void SceneCanvas::drawLightMap() {
 void SceneCanvas::clearGuides() {
     scene_.guidesX.clear();
     scene_.guidesY.clear();
-    redraw();
+    changed();
 }
 
 double SceneCanvas::rulerStep() const {

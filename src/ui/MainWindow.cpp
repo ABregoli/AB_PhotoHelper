@@ -55,6 +55,7 @@ enum Action {
     ActComputeCpu,
     ActComputeGpu,
     ActComputeInfo,
+    ActSaveAs,
     ActPreview,
     ActAnalyze,
     ActRulers,
@@ -81,6 +82,7 @@ MainWindow::MainWindow(int W, int H)
     : Fl_Double_Window(W, H, "photoHelper"), updater_(PHOTOHELPER_UPDATE_REPO) {
     size_range(900, 600);
     color(fl_rgb_color(236, 238, 242));
+    callback(closeCb, this);
 
     menu_ = new Fl_Menu_Bar(0, 0, W, kMenuH);
     menu_->box(FL_FLAT_BOX);
@@ -89,7 +91,8 @@ MainWindow::MainWindow(int W, int H)
     auto act = [](int a) { return reinterpret_cast<void*>(static_cast<intptr_t>(a)); };
     menu_->add("&File/&Nuova scena", FL_COMMAND + 'n', menuCb, act(ActNew));
     menu_->add("&File/&Apri scena...", FL_COMMAND + 'o', menuCb, act(ActOpen));
-    menu_->add("&File/&Salva scena...", FL_COMMAND + 's', menuCb, act(ActSave), FL_MENU_DIVIDER);
+    menu_->add("&File/&Salva scena", FL_COMMAND + 's', menuCb, act(ActSave));
+    menu_->add("&File/Salva scena con &nome...", FL_COMMAND + FL_SHIFT + 's', menuCb, act(ActSaveAs), FL_MENU_DIVIDER);
     {
         const auto& presets = locationPresets();
         for (size_t i = 0; i < presets.size(); ++i)
@@ -263,6 +266,7 @@ void MainWindow::setStatus(const std::string& text) {
 void MainWindow::recompute() {
     const Recommendation r = engine_.compute(scene_);
     lastRec_ = r;
+    updateTitle();
     results_->show(r);
     if (preview_ && preview_->shown()) preview_->sceneChanged(r);
     if (r.valid) {
@@ -351,6 +355,66 @@ void MainWindow::openPreview(int tab) {
     preview_->open(lastRec_, tab);
 }
 
+void MainWindow::markSaved() {
+    savedText_ = scene_.toText();
+    updateTitle();
+}
+
+void MainWindow::updateTitle() {
+    std::string t = "photoHelper";
+    if (!currentPath_.empty()) {
+        const auto slash = currentPath_.find_last_of("/\\");
+        t += " \xE2\x80\x94 " + (slash == std::string::npos ? currentPath_ : currentPath_.substr(slash + 1));
+    }
+    if (isModified()) t += " *";  // modifiche non salvate
+    if (t != title_) {
+        title_ = t;
+        copy_label(title_.c_str());
+    }
+}
+
+bool MainWindow::saveScene(bool askPath) {
+    std::string path = currentPath_;
+    if (askPath || path.empty()) {
+        Fl_Native_File_Chooser fc;
+        fc.title("Salva scena");
+        fc.type(Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
+        fc.filter("Scene photoHelper\t*.phs");
+        fc.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM | Fl_Native_File_Chooser::USE_FILTER_EXT);
+        if (!currentPath_.empty()) fc.preset_file(currentPath_.c_str());
+        if (fc.show() != 0) return false;
+        path = fc.filename();
+        if (path.size() < 4 || path.substr(path.size() - 4) != ".phs") path += ".phs";
+    }
+    if (!scene_.save(path)) {
+        fl_alert("Impossibile salvare la scena in\n%s", path.c_str());
+        return false;
+    }
+    currentPath_ = path;
+    markSaved();
+    return true;
+}
+
+bool MainWindow::confirmDiscard(const char* what) {
+    if (!isModified()) return true;
+    const int choice = fl_choice("La scena è stata modificata.\nVuoi salvare le modifiche prima di %s?", "Annulla", "Salva",
+                                 "Non salvare", what);
+    if (choice == 1) return saveScene(false);
+    return choice == 2;
+}
+
+void MainWindow::requestClose() {
+    if (!confirmDiscard("chiudere photoHelper")) return;
+    // Chiude anche le finestre secondarie (catalogo, anteprima), altrimenti l'app resterebbe aperta.
+    while (Fl_Window* w = Fl::first_window()) w->hide();
+}
+
+void MainWindow::closeCb(Fl_Widget*, void* data) {
+    // Esc non chiude la finestra principale (serve per deselezionare sul piano).
+    if (Fl::event() == FL_SHORTCUT && Fl::event_key() == FL_Escape) return;
+    static_cast<MainWindow*>(data)->requestClose();
+}
+
 void MainWindow::openPhoto(const std::string& path) {
     openPreview(1);
     preview_->loadPhoto(path);
@@ -431,7 +495,9 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
     if (action >= kLocationBase) {
         const auto& presets = locationPresets();
         if (action - kLocationBase < static_cast<int>(presets.size())) {
+            if (!self->confirmDiscard("creare una nuova scena")) return;
             loadLocation(self->scene_, presets[action - kLocationBase]);
+            self->currentPath_.clear();
             self->canvas_->resetView();
             self->canvas_->select(0);
             self->properties_->showElement(0);
@@ -442,38 +508,43 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
     }
     switch (action) {
         case ActNew:
+            if (!self->confirmDiscard("creare una nuova scena")) break;
             self->scene_.clear();
+            self->currentPath_.clear();
             self->canvas_->select(0);
             self->properties_->showElement(0);
             self->canvas_->redraw();
             self->recompute();
             break;
-        case ActOpen:
-        case ActSave: {
+        case ActSave: self->saveScene(false); break;
+        case ActSaveAs: self->saveScene(true); break;
+        case ActOpen: {
+            if (!self->confirmDiscard("aprire un'altra scena")) break;
             Fl_Native_File_Chooser fc;
-            fc.title(action == ActOpen ? "Apri scena" : "Salva scena");
-            fc.type(action == ActOpen ? Fl_Native_File_Chooser::BROWSE_FILE : Fl_Native_File_Chooser::BROWSE_SAVE_FILE);
+            fc.title("Apri scena");
+            fc.type(Fl_Native_File_Chooser::BROWSE_FILE);
             fc.filter("Scene photoHelper\t*.phs");
-            if (action == ActSave) fc.options(Fl_Native_File_Chooser::SAVEAS_CONFIRM | Fl_Native_File_Chooser::USE_FILTER_EXT);
             if (fc.show() != 0) break;
-            std::string path = fc.filename();
-            if (action == ActSave) {
-                if (path.size() < 4 || path.substr(path.size() - 4) != ".phs") path += ".phs";
-                if (!self->scene_.save(path)) fl_alert("Impossibile salvare la scena in\n%s", path.c_str());
+            const std::string path = fc.filename();
+            if (!self->scene_.load(path)) {
+                fl_alert("Il file non è una scena photoHelper valida:\n%s", path.c_str());
             } else {
-                if (!self->scene_.load(path)) {
-                    fl_alert("Il file non è una scena photoHelper valida:\n%s", path.c_str());
-                } else {
-                    self->canvas_->select(0);
-                    self->properties_->showElement(0);
-                    self->canvas_->redraw();
-                    self->recompute();
-                }
+                self->currentPath_ = path;
+                self->canvas_->select(0);
+                self->properties_->showElement(0);
+                self->canvas_->redraw();
+                self->recompute();
+                self->markSaved();
             }
             break;
         }
-        case ActExample: self->loadExampleScene(); break;
-        case ActQuit: self->hide(); break;
+        case ActExample:
+            if (!self->confirmDiscard("aprire la scena di esempio")) break;
+            self->loadExampleScene();
+            self->currentPath_.clear();
+            self->markSaved();
+            break;
+        case ActQuit: self->requestClose(); break;
         case ActTogglePalette: self->leftDock_->setHidden(!self->leftDock_->hiddenPanel()); break;
         case ActToggleProps: self->rightDock_->setHidden(!self->rightDock_->hiddenPanel()); break;
         case ActToggleResults: self->bottomDock_->setHidden(!self->bottomDock_->hiddenPanel()); break;
@@ -587,7 +658,8 @@ void MainWindow::onUpdateInstalled(void* data) {
         fl_alert("Aggiornamento non riuscito:\n%s", job->error.c_str());
         self->recompute();
     } else if (fl_choice("photoHelper %s è stato installato.\nRiavviare ora l'applicazione?", "Più tardi", "Riavvia",
-                         nullptr, job->info.version.str().c_str()) == 1) {
+                         nullptr, job->info.version.str().c_str()) == 1 &&
+               self->confirmDiscard("riavviare photoHelper")) {
         delete job;
         Updater::restart();
         return;

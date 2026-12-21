@@ -67,7 +67,9 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   le modifiche all'attrezzatura (potenza o distanza della luce principale, riflettori, diffusori,
   bilanciamento del bianco). *Applica le modifiche alla scena* aggiorna il piano; *Simula con le
   impostazioni della foto* rifà l'anteprima con diaframma, tempo e ISO letti dagli EXIF.
-- **Salvataggio/apertura** delle scene (`.phs`).
+- **Salvataggio/apertura** delle scene (`.phs`, Ctrl+S / Ctrl+Maiusc+S). Il titolo della finestra mostra `*`
+  se ci sono modifiche non salvate e, prima di chiudere o di sostituire la scena, photoHelper chiede se
+  salvarle (Salva / Non salvare / Annulla).
 
 ![Mappa della luce](docs/mappa-luce.png)
 ![Catalogo](docs/catalogo.png)

@@ -32,6 +32,12 @@ public:
     // Apre l'anteprima dello scatto, o l'analisi di una foto già caricata.
     void openPreviewWindow() { openPreview(0); }
     void openPhoto(const std::string& path);
+    // La scena attuale diventa quella "salvata" (nessuna modifica in sospeso).
+    void markSaved();
+    // Chiede se salvare le modifiche; false se l'utente annulla. what: "chiudere", "aprire un'altra scena"...
+    bool confirmDiscard(const char* what);
+    // Chiusura con richiesta di salvataggio (pulsante della finestra o File > Esci).
+    void requestClose();
 
 private:
     void doLayout();
@@ -66,6 +72,13 @@ private:
     void openCatalog();
     void modifyLibrary(const std::function<void()>& op);
     void setComputeMode(int mode);
+    bool isModified() const { return scene_.toText() != savedText_; }
+    bool saveScene(bool askPath);
+    void updateTitle();
+    static void closeCb(Fl_Widget*, void*);
+    std::string savedText_;
+    std::string currentPath_;
+    std::string title_;
 };
 
 }  // namespace ph

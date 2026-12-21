@@ -171,8 +171,14 @@ const SceneElement* Scene::shootPoint() const {
 
 // Formato di file semplice, una riga per elemento, campi separati da tabulazione.
 bool Scene::save(const std::string& path) const {
-    std::ofstream out(path);
-    if (!out) return false;
+    std::ofstream file(path);
+    if (!file) return false;
+    file << toText();
+    return static_cast<bool>(file);
+}
+
+std::string Scene::toText() const {
+    std::ostringstream out;
     const auto& db = EquipmentDatabase::instance();
     out << "photoHelper-scene\t1\n";
     out << "settings\t" << static_cast<int>(goal) << '\t' << static_cast<int>(ambient) << '\t' << videoFps << '\t'
@@ -190,7 +196,7 @@ bool Scene::save(const std::string& path) const {
     }
     for (double g : guidesX) out << "guida\tx\t" << g << '\n';
     for (double g : guidesY) out << "guida\ty\t" << g << '\n';
-    return static_cast<bool>(out);
+    return out.str();
 }
 
 namespace {

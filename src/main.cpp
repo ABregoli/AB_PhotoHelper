@@ -36,6 +36,7 @@ int main(int argc, char** argv) {
 
     ph::MainWindow win(1400, 880);
     win.loadExampleScene();
+    win.markSaved();  // la scena di esempio iniziale non conta come modifica
     win.show(static_cast<int>(fltkArgs.size()) - 1, fltkArgs.data());
     if (!photo.empty()) win.openPhoto(photo);
     else if (preview) win.openPreviewWindow();
