@@ -83,7 +83,8 @@ gli stessi comandi della sezione Linux. Con Visual Studio: `vcpkg install fltk` 
 ## Rilasciare una nuova versione
 
 1. Aggiornare `project(photoHelper VERSION x.y.z)` in `CMakeLists.txt` (facoltativo: la CI usa il tag).
-2. `git tag v1.1.0 && git push origin v1.1.0`
+2. `git tag v1.1.0 && git push origin v1.1.0`, oppure dal sito GitHub *Releases → Draft a new release*
+   con tag `v1.1.0` e *Publish release*
 3. La GitHub Action compila Linux e Windows, esegue i test e pubblica la release con
    `photoHelper-linux-x64` e `photoHelper-windows-x64.exe`: le copie già installate la proporranno
    come aggiornamento.

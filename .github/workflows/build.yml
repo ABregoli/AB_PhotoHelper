@@ -1,14 +1,16 @@
 name: Build
 
 # - ad ogni push / pull request: compila Linux e Windows ed esegue i test
-# - ad ogni tag vX.Y.Z: pubblica una release GitHub con gli eseguibili usati
-#   dall'aggiornamento automatico dell'app (photoHelper-linux-x64, photoHelper-windows-x64.exe)
+# - ad ogni tag vX.Y.Z, o quando si pubblica una release dal sito GitHub, allega alla release
+#   gli eseguibili usati dall'aggiornamento automatico (photoHelper-linux-x64, photoHelper-windows-x64.exe)
 
 on:
   push:
     branches: [main]
     tags: ['v*']
   pull_request:
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
@@ -86,7 +88,7 @@ jobs:
       - name: Test
         run: .\photohelper_tests.exe
 
-  release:
+  publish:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [linux, windows, windows-test]
     runs-on: ubuntu-22.04
@@ -101,5 +103,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           chmod +x photoHelper-linux-x64
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "photoHelper $GITHUB_REF_NAME" \
-            --generate-notes photoHelper-linux-x64 photoHelper-windows-x64.exe
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            # Release creata dal sito o dalle API: allega (o sostituisce) gli eseguibili.
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber photoHelper-linux-x64 photoHelper-windows-x64.exe
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "photoHelper $GITHUB_REF_NAME" \
+              --generate-notes photoHelper-linux-x64 photoHelper-windows-x64.exe
+          fi
