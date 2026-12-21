@@ -57,7 +57,9 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   Risoluzione fino a 4K (3840 px, predefinita Full HD 1920 px, oppure quella della finestra con
   antialiasing 2x), zoom al 100% con doppio clic, salvataggio dell'immagine alla risoluzione scelta;
   cambiando bilanciamento o sviluppo del RAW l'immagine si aggiorna senza rifare il rendering.
-  È una ricostruzione 3D semplificata (figure e pannelli stilizzati), non un rendering fotorealistico.
+  Le persone sono manichini senza volto modellati con superfici morbide (capelli, collo, spalle,
+  braccia, mani, abiti), con ombre morbide portate dalle luci e occlusione ambientale; il resto della
+  scena (fondali, pannelli, luci) è semplificato: non è un rendering fotorealistico.
 - **Analisi di una foto scattata** (menu *Scatto*, Ctrl+I, oppure `photoHelper foto.jpg`): carica un
   JPEG, PNG, BMP o un RAW (CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF, PEF...; del RAW si analizza
   l'anteprima JPEG incorporata), legge gli EXIF e misura esposizione, alte luci e ombre bruciate,

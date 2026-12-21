@@ -33,6 +33,9 @@ struct Hit {
     V3 albedo{0.5, 0.5, 0.5};
     V3 emission{0, 0, 0};
     Layer layer = Layer::Background;
+    double ao = 1;      // occlusione ambientale (figure)
+    double wrap = 0;    // luce "avvolgente" oltre il terminatore
+    bool figure = false;
 };
 
 // Piano verticale rettangolare: centro (cx, cy), direzione normale ang, larghezza w, da z0 a z1.
@@ -73,18 +76,212 @@ void hitCylinder(const V3& o, const V3& d, double cx, double cy, double r, doubl
     h.layer = layer;
 }
 
-void hitSphere(const V3& o, const V3& d, V3 c, double r, Hit& h, V3 albedo, Layer layer) {
-    const V3 oc = o - c;
-    const double b = dot(oc, d), cc = dot(oc, oc) - r * r;
-    const double disc = b * b - cc;
-    if (disc < 0) return;
-    const double t = -b - std::sqrt(disc);
-    if (t <= 0.05 || t >= h.t) return;
-    h.t = t;
-    h.n = norm(o + d * t - c);
-    h.albedo = albedo;
-    h.emission = {0, 0, 0};
-    h.layer = layer;
+// ------------------------------------------------------------------ figura umana
+// Manichino senza volto modellato con funzioni di distanza (SDF): coni arrotondati ed ellissoidi
+// uniti con un raccordo morbido, così le giunture (spalle, collo, anche) sono continue come in una
+// figura scolpita. La superficie si trova con il ray marching; servono anche per ombre morbide e
+// occlusione ambientale.
+
+enum FigMat { MatSkin, MatShirt, MatTrousers, MatShoes, MatHair, MatCount };
+
+struct Prim {
+    bool ellipsoid;
+    V3 a, b;          // cono: estremi; ellissoide: a = centro
+    double ra, rb;    // raggi del cono
+    V3 r;             // ellissoide: semiassi (lato, avanti, alto) nel riferimento della figura
+    int mat;
+    V3 bc;            // sfera di ingombro
+    double br;
+};
+
+struct Figure {
+    double cx, cy;    // posizione sul pavimento
+    V3 f, sd;         // direzione dello sguardo e lato
+    std::vector<Prim> prims;
+    V3 color[MatCount];
+    double radius = 0.5, top = 1.85;
+};
+
+double sdRoundCone(const V3& p, const V3& a, const V3& b, double r1, double r2) {
+    // Cono con estremi arrotondati (I. Quilez).
+    const V3 ba = b - a;
+    const double l2 = dot(ba, ba), rr = r1 - r2, a2 = l2 - rr * rr, il2 = 1.0 / l2;
+    const V3 pa = p - a;
+    const double y = dot(pa, ba), z = y - l2;
+    const V3 xv = pa * l2 - ba * y;
+    const double x2 = dot(xv, xv), y2 = y * y * l2, z2 = z * z * l2;
+    const double k = (rr > 0 ? 1 : rr < 0 ? -1 : 0) * rr * rr * x2;
+    if ((z > 0 ? 1 : -1) * a2 * z2 > k) return std::sqrt(x2 + z2) * il2 - r2;
+    if ((y > 0 ? 1 : -1) * a2 * y2 < k) return std::sqrt(x2 + y2) * il2 - r1;
+    return (std::sqrt(x2 * a2 * il2) + y * rr) * il2 - r1;
+}
+
+double sdEllipsoid(const V3& q, const V3& r) {
+    const double k0 = std::sqrt((q.x / r.x) * (q.x / r.x) + (q.y / r.y) * (q.y / r.y) + (q.z / r.z) * (q.z / r.z));
+    const double k1 = std::sqrt((q.x / (r.x * r.x)) * (q.x / (r.x * r.x)) + (q.y / (r.y * r.y)) * (q.y / (r.y * r.y)) +
+                                (q.z / (r.z * r.z)) * (q.z / (r.z * r.z)));
+    return k1 > 1e-12 ? k0 * (k0 - 1) / k1 : -std::min({r.x, r.y, r.z});
+}
+
+double smin(double a, double b, double k) {
+    const double h = std::max(k - std::fabs(a - b), 0.0) / k;
+    return std::min(a, b) - h * h * k * 0.25;
+}
+
+Figure makeFigure(double cx, double cy, double angRad, int variant) {
+    Figure fg;
+    fg.cx = cx;
+    fg.cy = cy;
+    fg.f = {std::cos(angRad), std::sin(angRad), 0};
+    fg.sd = {-std::sin(angRad), std::cos(angRad), 0};
+    // Punto nel riferimento della figura: lato (destra +), avanti, altezza.
+    auto P = [&](double side, double fwd, double z) { return V3{cx, cy, z} + fg.sd * side + fg.f * fwd; };
+    auto cone = [&](V3 a, V3 b, double ra, double rb, int mat) {
+        Prim p{false, a, b, ra, rb, {0, 0, 0}, mat, (a + b) * 0.5, len(b - a) / 2 + std::max(ra, rb)};
+        fg.prims.push_back(p);
+    };
+    auto ell = [&](V3 c, V3 r, int mat) {
+        Prim p{true, c, c, 0, 0, r, mat, c, std::max({r.x, r.y, r.z})};
+        fg.prims.push_back(p);
+    };
+    for (int sgn : {-1, 1}) {
+        const double sd = sgn;
+        // Scarpe, polpaccio, ginocchio e coscia.
+        cone(P(sd * 0.1, -0.035, 0.045), P(sd * 0.105, 0.135, 0.035), 0.046, 0.038, MatShoes);
+        cone(P(sd * 0.095, 0.0, 0.09), P(sd * 0.092, -0.005, 0.32), 0.042, 0.058, MatTrousers);
+        cone(P(sd * 0.092, -0.005, 0.32), P(sd * 0.09, 0.01, 0.5), 0.058, 0.054, MatTrousers);
+        cone(P(sd * 0.09, 0.01, 0.5), P(sd * 0.095, 0.0, 0.88), 0.056, 0.085, MatTrousers);
+        // Trapezio: dal collo alla spalla, in discesa.
+        cone(P(sd * 0.075, -0.012, 1.425), P(sd * 0.165, -0.01, 1.395), 0.045, 0.048, MatShirt);
+        // Deltoide, braccio, avambraccio e mano.
+        ell(P(sd * 0.185, -0.005, 1.365), {0.06, 0.065, 0.07}, MatShirt);
+        cone(P(sd * 0.198, -0.01, 1.37), P(sd * 0.222, -0.03, 1.1), 0.046, 0.037, MatShirt);
+        cone(P(sd * 0.222, -0.03, 1.1), P(sd * 0.232, 0.02, 0.86), 0.036, 0.027, MatShirt);
+        ell(P(sd * 0.236, 0.028, 0.79), {0.021, 0.04, 0.07}, MatSkin);
+    }
+    // Bacino, vita e petto (sezione ellittica, più larga che profonda).
+    ell(P(0, 0, 0.93), {0.165, 0.105, 0.11}, MatTrousers);
+    ell(P(0, 0.0, 1.08), {0.14, 0.095, 0.15}, MatShirt);
+    ell(P(0, 0.008, 1.27), {0.172, 0.105, 0.165}, MatShirt);
+    // Collo corto e testa senza volto, con mandibola e capelli.
+    cone(P(0, -0.005, 1.39), P(0, 0.008, 1.53), 0.054, 0.05, MatSkin);
+    ell(P(0, 0.01, 1.615), {0.075, 0.092, 0.112}, MatSkin);
+    ell(P(0, 0.025, 1.548), {0.058, 0.068, 0.06}, MatSkin);
+    ell(P(0, -0.024, 1.652), {0.083, 0.1, 0.1}, MatHair);
+
+    static const V3 shirts[] = {{0.17, 0.28, 0.46}, {0.48, 0.12, 0.12}, {0.2, 0.36, 0.22}, {0.42, 0.42, 0.44}};
+    static const V3 skins[] = {{0.58, 0.4, 0.31}, {0.42, 0.28, 0.2}, {0.62, 0.45, 0.36}, {0.3, 0.2, 0.14}};
+    static const V3 hair[] = {{0.06, 0.04, 0.025}, {0.25, 0.16, 0.08}, {0.03, 0.025, 0.02}, {0.35, 0.3, 0.25}};
+    const int v = variant & 3;
+    fg.color[MatSkin] = skins[v];
+    fg.color[MatShirt] = shirts[v];
+    fg.color[MatTrousers] = {0.07, 0.08, 0.11};
+    fg.color[MatShoes] = {0.04, 0.035, 0.03};
+    fg.color[MatHair] = hair[v];
+    return fg;
+}
+
+// Distanza dalla figura e materiale della parte più vicina.
+double figureDist(const Figure& fg, const V3& p, int* mat) {
+    constexpr double k = 0.035;  // raggio del raccordo
+    double d = 1e9, nearest = 1e9;
+    int m = MatShirt;
+    for (const auto& pr : fg.prims) {
+        const double bound = len(p - pr.bc) - pr.br;
+        if (bound > d + k) continue;  // la parte non può influire
+        double di;
+        if (pr.ellipsoid) {
+            const V3 q = p - pr.a;
+            di = sdEllipsoid({dot(q, fg.sd), dot(q, fg.f), q.z}, pr.r);
+        } else {
+            di = sdRoundCone(p, pr.a, pr.b, pr.ra, pr.rb);
+        }
+        // I capelli coprono la testa: hanno la precedenza a parità di distanza.
+        if (di < nearest - (pr.mat == MatHair ? 0.004 : 0)) nearest = di, m = pr.mat;
+        d = d >= 1e8 ? di : smin(d, di, k);
+    }
+    if (mat) *mat = m;
+    return d;
+}
+
+// Intervallo del raggio dentro il cilindro di ingombro della figura (false se non lo attraversa).
+bool figureBounds(const Figure& fg, const V3& o, const V3& d, double& t0, double& t1) {
+    const double ox = o.x - fg.cx, oy = o.y - fg.cy, R = fg.radius;
+    const double a = d.x * d.x + d.y * d.y, b = 2 * (ox * d.x + oy * d.y), c = ox * ox + oy * oy - R * R;
+    if (a < 1e-12) {
+        if (c > 0) return false;
+        t0 = 0;
+        t1 = 1e9;
+    } else {
+        const double disc = b * b - 4 * a * c;
+        if (disc < 0) return false;
+        const double sq = std::sqrt(disc);
+        t0 = (-b - sq) / (2 * a);
+        t1 = (-b + sq) / (2 * a);
+    }
+    // Limiti in altezza.
+    if (std::fabs(d.z) > 1e-12) {
+        double za = (0 - o.z) / d.z, zb = (fg.top - o.z) / d.z;
+        if (za > zb) std::swap(za, zb);
+        t0 = std::max(t0, za);
+        t1 = std::min(t1, zb);
+    } else if (o.z < 0 || o.z > fg.top) {
+        return false;
+    }
+    t0 = std::max(t0, 0.0);
+    return t1 > t0;
+}
+
+void hitFigure(const Figure& fg, const V3& o, const V3& d, Hit& h) {
+    double t0, t1;
+    if (!figureBounds(fg, o, d, t0, t1) || t0 >= h.t) return;
+    double t = t0;
+    const double tEnd = std::min(t1, h.t);
+    for (int i = 0; i < 120 && t < tEnd; ++i) {
+        const double dist = figureDist(fg, o + d * t, nullptr);
+        if (dist < 0.0004 + 0.0004 * t) {
+            const V3 p = o + d * t;
+            int mat = MatShirt;
+            figureDist(fg, p, &mat);
+            // Normale con quattro campioni a tetraedro.
+            const double e = 0.0015;
+            const V3 k1{1, -1, -1}, k2{-1, -1, 1}, k3{-1, 1, -1}, k4{1, 1, 1};
+            const V3 n = norm(k1 * figureDist(fg, p + k1 * e, nullptr) + k2 * figureDist(fg, p + k2 * e, nullptr) +
+                              k3 * figureDist(fg, p + k3 * e, nullptr) + k4 * figureDist(fg, p + k4 * e, nullptr));
+            // Occlusione ambientale: quanto la figura stessa chiude lo spazio intorno al punto.
+            double occ = 0, w = 1;
+            for (int j = 1; j <= 4; ++j) {
+                const double hh = 0.018 * j;
+                occ += (hh - figureDist(fg, p + n * hh, nullptr)) * w;
+                w *= 0.6;
+            }
+            h.t = t;
+            h.n = n;
+            h.albedo = fg.color[mat];
+            h.emission = {0, 0, 0};
+            h.layer = Layer::Subject;
+            h.ao = std::clamp(1 - 6 * occ, 0.25, 1.0);
+            h.wrap = mat == MatSkin ? 0.35 : 0.2;  // pelle e tessuto diffondono la luce oltre il terminatore
+            h.figure = true;
+            return;
+        }
+        t += std::max(dist, 0.0008);
+    }
+}
+
+// Ombra morbida della figura sul segmento dal punto alla luce (1 = illuminato).
+double figureShadow(const Figure& fg, const V3& p, const V3& L, double dl, double soft) {
+    double t0, t1;
+    if (!figureBounds(fg, p, L, t0, t1) || t0 >= dl) return 1;
+    double res = 1, t = std::max(t0, 0.02);
+    const double tEnd = std::min(t1, dl);
+    for (int i = 0; i < 64 && t < tEnd; ++i) {
+        const double hd = figureDist(fg, p + L * t, nullptr);
+        res = std::min(res, soft * hd / t);
+        if (res < 0.003) return 0;
+        t += std::clamp(hd, 0.006, 0.15);
+    }
+    return std::clamp(res, 0.0, 1.0);
 }
 
 struct LightSrc {
@@ -93,6 +290,7 @@ struct LightSrc {
     double lux1m;  // per le luci flash: equivalente a 1/125 s
     bool flash;
     V3 color;
+    double soft;  // morbidezza dell'ombra: sorgenti grandi = penombra ampia
 };
 
 bool isOutdoor(const std::string& loc) {
@@ -221,6 +419,7 @@ LinearShot renderLinear(const Scene& scene, const ShotSettings& st, int W, int H
         double c[3];
         kelvinToRgb(info.isFlash ? 5500 : e.colorTempK, c);
         l.color = {c[0], c[1], c[2]};
+        l.soft = std::clamp(3.5 / std::max(0.05, info.widthM), 3.0, 40.0);
         lights.push_back(l);
     }
     const double ambLux = scene.ambientLuxValue();
@@ -232,6 +431,21 @@ LinearShot renderLinear(const Scene& scene, const ShotSettings& st, int W, int H
     const double evSet = std::log2(st.aperture * st.aperture / st.shutterS) - std::log2(st.iso / 100.0);
     const double luxCorrect = 2.5 * std::pow(2.0, evSet);
     const bool flashFires = scene.goal != ShootGoal::Video;
+
+    // Figure umane della scena (un gruppo sono quattro persone affiancate).
+    std::vector<Figure> figures;
+    int variant = 0;
+    for (const auto& e : scene.elements()) {
+        if (e.kind != ElementKind::Person && e.kind != ElementKind::Group) continue;
+        const double ang = e.angleDeg * kPi / 180;
+        const int n = e.kind == ElementKind::Group ? 4 : 1;
+        for (int k = 0; k < n; ++k) {
+            const double off = n == 1 ? 0 : (k - 1.5) * 0.55;
+            const double back = n == 1 ? 0 : (k % 2) * 0.12;  // leggermente sfalsati
+            figures.push_back(makeFigure(e.x - std::sin(ang) * off - std::cos(ang) * back,
+                                         e.y + std::cos(ang) * off - std::sin(ang) * back, ang, variant++));
+        }
+    }
 
     std::vector<float> lin(static_cast<size_t>(W) * H * 3);
     std::vector<float> depth(static_cast<size_t>(W) * H);
@@ -272,29 +486,8 @@ LinearShot renderLinear(const Scene& scene, const ShotSettings& st, int W, int H
                             hitPanel(origin, d, e.x, e.y, ang, info.widthM, 0, 2.4, h, {0.1, 0.55, 0.15}, {0, 0, 0}, true, Layer::Background);
                             break;
                         case ElementKind::Person:
-                        case ElementKind::Group: {
-                            const int n = e.kind == ElementKind::Group ? 4 : 1;
-                            for (int k = 0; k < n; ++k) {
-                                const double off = n == 1 ? 0 : (k - 1.5) * 0.5;
-                                const double cx = e.x - std::sin(ang) * off, cy = e.y + std::cos(ang) * off;
-                                // Figura stilizzata: gambe, busto, braccia, collo e testa.
-                                const double sx = -std::sin(ang), sy = std::cos(ang);
-                                const V3 cloth{0.2, 0.32, 0.5}, trousers{0.12, 0.12, 0.16}, skin{0.62, 0.45, 0.36};
-                                hitCylinder(origin, d, cx + sx * 0.09, cy + sy * 0.09, 0.075, 0, 0.88, h, trousers, Layer::Subject);
-                                hitCylinder(origin, d, cx - sx * 0.09, cy - sy * 0.09, 0.075, 0, 0.88, h, trousers, Layer::Subject);
-                                hitCylinder(origin, d, cx, cy, 0.17, 0.85, 1.42, h, cloth, Layer::Subject);
-                                hitSphere(origin, d, {cx + sx * 0.12, cy + sy * 0.12, 1.39}, 0.09, h, cloth, Layer::Subject);
-                                hitSphere(origin, d, {cx - sx * 0.12, cy - sy * 0.12, 1.39}, 0.09, h, cloth, Layer::Subject);
-                                hitCylinder(origin, d, cx + sx * 0.23, cy + sy * 0.23, 0.05, 0.82, 1.4, h, cloth, Layer::Subject);
-                                hitCylinder(origin, d, cx - sx * 0.23, cy - sy * 0.23, 0.05, 0.82, 1.4, h, cloth, Layer::Subject);
-                                hitCylinder(origin, d, cx, cy, 0.05, 1.4, 1.53, h, skin, Layer::Subject);
-                                hitSphere(origin, d, {cx, cy, 1.61}, 0.11, h, skin, Layer::Subject);
-                                // Capelli: calotta spostata dietro e in alto rispetto al viso.
-                                const double fx = std::cos(ang), fy = std::sin(ang);
-                                hitSphere(origin, d, {cx - fx * 0.025, cy - fy * 0.025, 1.635}, 0.112, h, {0.09, 0.06, 0.04}, Layer::Subject);
-                            }
-                            break;
-                        }
+                        case ElementKind::Group:
+                            break;  // figure umane: tracciate a parte (vedi figures)
                         case ElementKind::Product:
                             hitCylinder(origin, d, e.x, e.y, 0.45, 0, 0.75, h, {0.45, 0.36, 0.28}, Layer::Other);
                             hitCylinder(origin, d, e.x, e.y, 0.1, 0.75, 1.0, h, {0.7, 0.15, 0.12}, Layer::Subject);
@@ -323,6 +516,7 @@ LinearShot renderLinear(const Scene& scene, const ShotSettings& st, int W, int H
                             break;
                     }
                 }
+                for (const auto& fg : figures) hitFigure(fg, origin, d, h);
                 V3 color;
                 double dist;
                 if (h.t >= 1e29) {
@@ -339,19 +533,33 @@ LinearShot renderLinear(const Scene& scene, const ShotSettings& st, int W, int H
                 } else {
                     dist = h.t;
                     const V3 p = origin + d * h.t;
+                    // Occlusione di contatto: pavimento e fondali più scuri vicino alle figure.
+                    double ao = h.ao;
+                    if (!h.figure)
+                        for (const auto& fg : figures)
+                            if (std::hypot(p.x - fg.cx, p.y - fg.cy) < fg.radius + 0.3 && p.z < fg.top + 0.3)
+                                ao = std::min(ao, 0.45 + 0.55 * std::clamp(figureDist(fg, p, nullptr) / 0.3, 0.0, 1.0));
                     // Luce ambiente: più dall'alto che dal basso.
-                    const double ambK = ambLux * (0.55 + 0.45 * std::max(0.0, h.n.z)) * (outdoor ? 1.0 : 0.8);
+                    const double ambK = ambLux * (0.55 + 0.45 * std::max(0.0, h.n.z)) * (outdoor ? 1.0 : 0.8) * ao;
                     V3 light{ambC[0] * ambK, ambC[1] * ambK, ambC[2] * ambK};
                     for (const auto& l : lights) {
                         if (l.flash && !flashFires) continue;
                         V3 L = l.pos - p;
                         const double dl = std::max(0.3, len(L));
                         L = L * (1.0 / dl);
-                        const double ndl = std::max(0.0, dot(h.n, L));
+                        const double ndl = std::max(0.0, (dot(h.n, L) + h.wrap) / (1 + h.wrap));
+                        if (ndl <= 0) continue;
                         const V3 ldir{std::cos(l.angle), std::sin(l.angle), 0};
                         const double f = -dot(L, ldir);
                         const double dir = f > 0 ? 0.25 + 0.75 * f : 0.03;
                         double lux = l.lux1m * dir * ndl / (dl * dl);
+                        // Ombre portate dalle figure (anche su sé stesse), morbide per le sorgenti grandi.
+                        const V3 ps = p + h.n * 0.01;
+                        for (const auto& fg : figures) {
+                            lux *= figureShadow(fg, ps, L, dl, l.soft);
+                            if (lux <= 0) break;
+                        }
+                        if (h.figure) lux *= 0.6 + 0.4 * h.ao;
                         if (l.flash) lux *= (1.0 / 125) / st.shutterS;  // il flash non dipende dal tempo
                         light = light + l.color * lux;
                     }
