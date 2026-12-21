@@ -9,6 +9,7 @@
 #include "Theme.h"
 #include "ai/ComputeBackend.h"
 #include "core/Locations.h"
+#include "core/Preferences.h"
 #include "PalettePanel.h"
 #include "PropertiesPanel.h"
 #include "ResultsPanel.h"
@@ -350,6 +351,7 @@ void MainWindow::openCatalog() {
 void MainWindow::openPreview(int tab) {
     if (!preview_) {
         preview_ = new ShotPreviewWindow(scene_);
+        preview_->applyPrefs(prefs_);
         preview_->onSceneModified = [this] { sceneModifiedExternally(); };
     }
     preview_->open(lastRec_, tab);
@@ -405,8 +407,74 @@ bool MainWindow::confirmDiscard(const char* what) {
 
 void MainWindow::requestClose() {
     if (!confirmDiscard("chiudere photoHelper")) return;
+    savePreferences();
     // Chiude anche le finestre secondarie (catalogo, anteprima), altrimenti l'app resterebbe aperta.
     while (Fl_Window* w = Fl::first_window()) w->hide();
+}
+
+void MainWindow::setMenuToggle(int action, bool on) {
+    for (int i = 0; i < menu_->size(); ++i) {
+        Fl_Menu_Item& it = const_cast<Fl_Menu_Item&>(menu_->menu()[i]);
+        if (it.callback() != menuCb || static_cast<int>(reinterpret_cast<intptr_t>(it.user_data())) != action) continue;
+        if (on) it.set();
+        else it.clear();
+    }
+}
+
+void MainWindow::loadPreferences() {
+    prefs_.load(Preferences::defaultPath());
+    const Preferences& p = prefs_;
+    // Finestra: posizione e dimensione, solo se ricadono su uno schermo presente.
+    if (p.has("finestra.w")) {
+        const int X = p.getInt("finestra.x", x()), Y = p.getInt("finestra.y", y());
+        const int W = std::max(900, p.getInt("finestra.w", w())), H = std::max(600, p.getInt("finestra.h", h()));
+        int sx, sy, sw, sh;
+        Fl::screen_xywh(sx, sy, sw, sh, X + W / 2, Y + 20);
+        if (X + W / 2 >= sx && X + W / 2 < sx + sw && Y >= sy - 40 && Y < sy + sh - 40)
+            resize(X, Y, std::min(W, sw), std::min(H, sh));
+        else
+            size(std::min(W, sw), std::min(H, sh));
+    }
+    // Pannelli: visibile/nascosto e ancorato/a scomparsa.
+    const struct { DockPanel* d; const char* key; } docks[] = {
+        {leftDock_, "pannello.elementi"}, {rightDock_, "pannello.caratteristiche"}, {bottomDock_, "pannello.impostazioni"}};
+    for (const auto& dk : docks) {
+        const std::string k = dk.key;
+        if (p.has(k + ".ancorato")) dk.d->setPinned(p.getBool(k + ".ancorato", true));
+        if (p.has(k + ".nascosto")) dk.d->setHidden(p.getBool(k + ".nascosto", false));
+    }
+    updateMenuToggles();
+    // Vista del piano.
+    canvas_->setShowRulers(p.getBool("piano.righelli", true));
+    canvas_->setShowLightMap(p.getBool("piano.mappa_luce", false));
+    setMenuToggle(ActRulers, canvas_->showRulers());
+    setMenuToggle(ActLightMap, canvas_->showLightMap());
+    // Elaborazione: la GPU si riattiva solo se ancora disponibile (altrimenti resta Automatica).
+    const int mode = std::clamp(p.getInt("elaborazione", 0), 0, 2);
+    if (mode == 2 && !ComputeBackend::instance().gpuAvailable()) setComputeMode(0);
+    else setComputeMode(mode);
+    doLayout();
+}
+
+void MainWindow::savePreferences() {
+    Preferences& p = prefs_;
+    p.set("finestra.x", x());
+    p.set("finestra.y", y());
+    p.set("finestra.w", w());
+    p.set("finestra.h", h());
+    const struct { DockPanel* d; const char* key; } docks[] = {
+        {leftDock_, "pannello.elementi"}, {rightDock_, "pannello.caratteristiche"}, {bottomDock_, "pannello.impostazioni"}};
+    for (const auto& dk : docks) {
+        const std::string k = dk.key;
+        p.set(k + ".ancorato", dk.d->pinned());
+        p.set(k + ".nascosto", dk.d->hiddenPanel());
+    }
+    p.set("piano.righelli", canvas_->showRulers());
+    p.set("piano.mappa_luce", canvas_->showLightMap());
+    const auto m = ComputeBackend::instance().mode();
+    p.set("elaborazione", m == ComputeBackend::Mode::Cpu ? 1 : m == ComputeBackend::Mode::Gpu ? 2 : 0);
+    if (preview_) preview_->storePrefs(p);
+    if (!p.save(Preferences::defaultPath())) setStatus("Impossibile salvare le preferenze in " + Preferences::defaultPath());
 }
 
 void MainWindow::closeCb(Fl_Widget*, void* data) {
@@ -660,6 +728,7 @@ void MainWindow::onUpdateInstalled(void* data) {
     } else if (fl_choice("photoHelper %s è stato installato.\nRiavviare ora l'applicazione?", "Più tardi", "Riavvia",
                          nullptr, job->info.version.str().c_str()) == 1 &&
                self->confirmDiscard("riavviare photoHelper")) {
+        self->savePreferences();
         delete job;
         Updater::restart();
         return;

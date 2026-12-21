@@ -827,6 +827,26 @@ void ShotPreviewWindow::render() {
     previewInfo_->text(t.c_str());
 }
 
+void ShotPreviewWindow::applyPrefs(const Preferences& p) {
+    viewMode_->value(std::clamp(p.getInt("anteprima.vista", viewMode_->value()), 0, viewMode_->size() - 2));
+    resolution_->value(std::clamp(p.getInt("anteprima.risoluzione", resolution_->value()), 0, resolution_->size() - 2));
+    zoom_->value(std::clamp(p.getInt("anteprima.zoom", zoom_->value()), 0, zoom_->size() - 2));
+    shot_->setFit(zoom_->value() == 0);
+    if (p.has("anteprima.w")) {
+        const int W = std::max(860, p.getInt("anteprima.w", w())), H = std::max(560, p.getInt("anteprima.h", h()));
+        size(W, H);
+    }
+    linearDirty_ = true;
+}
+
+void ShotPreviewWindow::storePrefs(Preferences& p) const {
+    p.set("anteprima.vista", viewMode_->value());
+    p.set("anteprima.risoluzione", resolution_->value());
+    p.set("anteprima.zoom", zoom_->value());
+    p.set("anteprima.w", w());
+    p.set("anteprima.h", h());
+}
+
 bool ShotPreviewWindow::loadPhoto(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     if (!f) {

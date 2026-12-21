@@ -5,6 +5,7 @@
 #include "core/Equipment.h"
 #include "core/Locations.h"
 #include "core/PhotoAnalysis.h"
+#include "core/Preferences.h"
 #include "core/ShotRender.h"
 #include "core/Scene.h"
 #include "core/Updater.h"
@@ -557,6 +558,24 @@ void testPhotoAnalysis() {
     CHECK(nz.stats.noiseSigma > 3);
 }
 
+void testPreferences() {
+    const std::string path = EquipmentDatabase::libraryDir() + "/prefs_test/preferenze.txt";
+    Preferences p;
+    p.set("finestra.w", 1280);
+    p.set("piano.righelli", false);
+    p.set("nome", std::string("a=b c"));
+    CHECK(p.save(path));
+    Preferences q;
+    CHECK(q.load(path));
+    CHECK(q.getInt("finestra.w", 0) == 1280);
+    CHECK(!q.getBool("piano.righelli", true));
+    CHECK(q.getString("nome") == "a=b c");
+    CHECK(q.getInt("mancante", 7) == 7 && !q.has("mancante"));
+    Preferences missing;
+    CHECK(!missing.load(path + ".non_esiste"));
+    std::remove(path.c_str());
+}
+
 }  // namespace
 
 int main() {
@@ -580,6 +599,7 @@ int main() {
     testUpdater();
     testLightMapCpu();
     testCustomLibrary();
+    testPreferences();
     testLocations();
     testShotRender();
     testExifAndEmbeddedJpeg();

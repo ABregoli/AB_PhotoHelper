@@ -10,6 +10,7 @@
 
 #include "ai/SettingsEngine.h"
 #include "core/PhotoAnalysis.h"
+#include "core/Preferences.h"
 #include "core/Scene.h"
 #include "core/ShotRender.h"
 
@@ -48,6 +49,9 @@ public:
     void resize(int x, int y, int w, int h) override;
     // Carica e analizza una foto (usata anche dai test dell'interfaccia).
     bool loadPhoto(const std::string& path);
+    // Preferenze ricordate tra un avvio e l'altro (vista, risoluzione, zoom).
+    void applyPrefs(const Preferences& prefs);
+    void storePrefs(Preferences& prefs) const;
 
 private:
     void buildPreviewTab(int x, int y, int w, int h);

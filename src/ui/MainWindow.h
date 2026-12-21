@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ai/SettingsEngine.h"
+#include "core/Preferences.h"
 #include "core/Scene.h"
 #include "core/Updater.h"
 
@@ -38,6 +39,9 @@ public:
     bool confirmDiscard(const char* what);
     // Chiusura con richiesta di salvataggio (pulsante della finestra o File > Esci).
     void requestClose();
+    // Preferenze: lette all'avvio (prima di show) e salvate alla chiusura.
+    void loadPreferences();
+    void savePreferences();
 
 private:
     void doLayout();
@@ -79,6 +83,8 @@ private:
     std::string savedText_;
     std::string currentPath_;
     std::string title_;
+    Preferences prefs_;
+    void setMenuToggle(int action, bool on);
 };
 
 }  // namespace ph

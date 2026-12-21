@@ -32,6 +32,7 @@ add_library(photohelper_core STATIC
   src/core/Equipment.cpp
   src/core/Locations.cpp
   src/core/PhotoAnalysis.cpp
+  src/core/Preferences.cpp
   src/core/Scene.cpp
   src/core/ShotRender.cpp
   src/core/Updater.cpp

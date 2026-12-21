@@ -70,6 +70,11 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
 - **Salvataggio/apertura** delle scene (`.phs`, Ctrl+S / Ctrl+Maiusc+S). Il titolo della finestra mostra `*`
   se ci sono modifiche non salvate e, prima di chiudere o di sostituire la scena, photoHelper chiede se
   salvarle (Salva / Non salvare / Annulla).
+- **Preferenze ricordate** tra un avvio e l'altro: posizione e dimensione della finestra, pannelli
+  visibili/nascosti e ancorati/a scomparsa, righelli, mappa della luce, elaborazione CPU/GPU e, per
+  l'anteprima, vista, risoluzione, zoom e dimensione della finestra. Sono salvate alla chiusura in
+  `preferenze.txt` nella stessa cartella della libreria; per tornare ai valori iniziali basta
+  cancellare il file.
 
 ![Mappa della luce](docs/mappa-luce.png)
 ![Catalogo](docs/catalogo.png)
