@@ -11,6 +11,7 @@
 #include "ui/Theme.h"
 
 #include <FL/Fl.H>
+#include <FL/fl_ask.H>
 
 #include <cstdio>
 #include <cstdlib>
@@ -40,6 +41,12 @@ int main(int argc, char** argv) {
     }
     Fl::lock();  // abilita Fl::awake() per il controllo aggiornamenti in background
     ph::theme::install();
+    // Pulsanti delle finestre di messaggio in italiano.
+    fl_close = "Chiudi";
+    fl_ok = "OK";
+    fl_cancel = "Annulla";
+    fl_yes = "S\xC3\xAC";
+    fl_no = "No";
     ph::images::init();
     Fl::visible_focus(0);
     ph::Updater::cleanupPreviousUpdate();
