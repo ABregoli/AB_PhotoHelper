@@ -87,6 +87,8 @@ private:
     void openPreview(int tab);
     void sceneModifiedExternally();
     void openCatalog();
+    void openLightCatalog();
+    void applyLightFixture(int index);
     void modifyLibrary(const std::function<void()>& op);
     void setComputeMode(int mode);
     bool isModified() const { return scene_.toText() != savedText_; }

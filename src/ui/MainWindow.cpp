@@ -67,7 +67,9 @@ enum Action {
     ActClearGuides,
     ActAssistant,
     ActTraining,
-    ActCameraBox
+    ActCameraBox,
+    ActLightCatalog,
+    ActUpdateCatalog
 };
 
 constexpr int kLocationBase = 1000;
@@ -121,6 +123,8 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&Visualizza/Rimuovi tutte le &guide", 0, menuCb, act(ActClearGuides));
     menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
     menu_->add("A&ttrezzatura/&Catalogo fotocamere e obiettivi...", FL_COMMAND + 'k', menuCb, act(ActCatalog));
+    menu_->add("A&ttrezzatura/Catalogo &luci e lampadine...", FL_COMMAND + FL_SHIFT + 'k', menuCb, act(ActLightCatalog));
+    menu_->add("A&ttrezzatura/&Aggiorna il catalogo da Internet...", 0, menuCb, act(ActUpdateCatalog));
     menu_->add("&Scatto/&Anteprima dello scatto (RAW e JPEG)...", FL_COMMAND + 'r', menuCb, act(ActPreview));
     menu_->add("&Scatto/Anali&zza una foto scattata...", FL_COMMAND + 'i', menuCb, act(ActAnalyze), FL_MENU_DIVIDER);
     menu_->add("&Scatto/Assistente AI &locale (llama.cpp)...", FL_COMMAND + 'j', menuCb, act(ActAssistant));
@@ -197,6 +201,7 @@ MainWindow::MainWindow(int W, int H)
     };
     properties_->onSelect = [this](int id) { canvas_->select(id); };
     properties_->onOpenCatalog = [this] { openCatalog(); };
+    properties_->onOpenLightCatalog = [this] { openLightCatalog(); };
     properties_->onDelete = [this](int id) {
         scene_.remove(id);
         canvas_->select(0);
@@ -357,6 +362,7 @@ void MainWindow::openCatalog() {
             recompute();
         };
         catalog_->onModify = [this](const std::function<void()>& op) { modifyLibrary(op); };
+        catalog_->onLightPicked = [this](int li) { applyLightFixture(li); };
         catalog_->onLensPicked = [this](int li) {
             for (auto& e : scene_.elements()) {
                 if (e.kind != ElementKind::ShootPoint) continue;
@@ -604,6 +610,40 @@ void MainWindow::sceneModifiedExternally() {
     recompute();
 }
 
+void MainWindow::openLightCatalog() {
+    openCatalog();
+    catalog_->showTab(EquipmentCatalog::TabLights);
+    const SceneElement* e = scene_.find(canvas_->selected());
+    catalog_->setLightSelection(e && !e->fixture.empty() ? EquipmentDatabase::instance().findLight(e->fixture) : -1);
+}
+
+void MainWindow::applyLightFixture(int index) {
+    const auto& db = EquipmentDatabase::instance();
+    if (index < 0 || index >= static_cast<int>(db.lights().size())) return;
+    const LightFixture& f = db.lights()[index];
+    SceneElement* e = scene_.find(canvas_->selected());
+    if (!e || !e->info().emitsLight || e->kind == ElementKind::Window || e->kind == ElementKind::Monitor) {
+        // Nessuna luce selezionata: se ne aggiunge una nuova al centro del piano.
+        const ElementKindInfo* k = kindInfoById(f.kindId);
+        canvas_->addAtCenter(k ? k->kind : ElementKind::LedPanel);
+        e = scene_.find(canvas_->selected());
+        if (!e) return;
+    }
+    const std::string oldLabel = e->info().label;
+    applyFixture(*e, f);
+    // Il nome generico ("Softbox 1") diventa quello del modello; un nome scelto dall'utente resta.
+    if (e->name.rfind(oldLabel, 0) == 0 || e->name.rfind(e->info().label, 0) == 0) {
+        int n = 1;
+        for (const auto& o : scene_.elements())
+            if (o.id != e->id && o.fixture == e->fixture) ++n;
+        e->name = f.model + (n > 1 ? " " + std::to_string(n) : std::string());
+    }
+    properties_->showElement(e->id);
+    canvas_->redraw();
+    recompute();
+    setStatus("Luce: " + f.displayName());
+}
+
 void MainWindow::modifyLibrary(const std::function<void()>& op) {
     auto& db = EquipmentDatabase::edit();
     std::string camName, lensName;
@@ -731,6 +771,11 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
         case ActResetView: self->canvas_->resetView(); break;
         case ActLightMap: self->canvas_->setShowLightMap(!self->canvas_->showLightMap()); break;
         case ActCatalog: self->openCatalog(); break;
+        case ActLightCatalog: self->openLightCatalog(); break;
+        case ActUpdateCatalog:
+            self->openCatalog();
+            self->catalog_->updateCatalog();
+            break;
         case ActPreview: self->openPreview(0); break;
         case ActCameraBox:
             if (self->cameraBox_->visible()) self->cameraBox_->hide();

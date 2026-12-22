@@ -17,6 +17,7 @@
 
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
@@ -372,6 +373,70 @@ void testCustomLibrary() {
     CHECK(db.reload(&err));
     CHECK(db.cameras().size() == cams && db.lenses().size() == lenses);
 }
+void testLightCatalog() {
+    auto& db = EquipmentDatabase::edit();
+    std::string err;
+    std::remove(EquipmentDatabase::catalogPath().c_str());
+    CHECK(db.reload(&err));
+    const size_t n = db.lights().size();
+    CHECK(n >= 40);
+    const auto brands = db.lightBrands();
+    CHECK(std::find(brands.begin(), brands.end(), "Godox") != brands.end());
+    CHECK(std::find(brands.begin(), brands.end(), "Philips") != brands.end());
+    for (const auto& l : db.lights()) {
+        CHECK(kindInfoById(l.kindId) != nullptr);
+        CHECK(l.isFlash() ? l.guideNumber > 0 : l.outputLux1m > 0);
+    }
+    // Fonte luminosa personalizzata: salvata nella libreria e riletta.
+    LightFixture f = db.lights()[0];
+    f.brand = "Marca Test";
+    f.model = "Faro 1";
+    f.kindId = "softbox";
+    f.outputLux1m = 1234;
+    const int fi = db.addLight(f);
+    CHECK(db.lights()[fi].custom);
+    LightFixture m = db.lights()[1];
+    m.priceEur = 999;
+    db.updateLight(1, m);
+    CHECK(db.saveLibrary(&err) && db.reload(&err));
+    CHECK(db.lights().size() == n + 1);
+    const int found = db.findLight("Marca Test Faro 1");
+    CHECK(found >= 0 && db.lights()[found].outputLux1m == 1234 && db.lights()[found].custom);
+    CHECK(db.lights()[1].modified && db.lights()[1].priceEur == 999);
+
+    // Luce sul piano con il modello del catalogo: tipo, lux e nome del modello salvati nella scena.
+    Scene s;
+    SceneElement& e = s.add(ElementKind::LedPanel, 1, 1);
+    applyFixture(e, db.lights()[found]);
+    CHECK(e.kind == ElementKind::Softbox && e.outputLux1m == 1234 && e.fixture == "Marca Test Faro 1");
+    Scene s2;
+    const std::string path = (std::filesystem::temp_directory_path() / "photohelper_test_fixture.phs").string();
+    CHECK(s.save(path) && s2.load(path));
+    CHECK(!s2.elements().empty() && s2.elements()[0].fixture == "Marca Test Faro 1");
+    std::remove(path.c_str());
+
+    // Catalogo online: le voci di serie si esportano; una voce nuova del catalogo si aggiunge,
+    // le personalizzazioni restano.
+    CHECK(db.writeCatalog(EquipmentDatabase::catalogPath()));
+    {
+        std::ofstream out(EquipmentDatabase::catalogPath(), std::ios::app);
+        out << "light\tNuova Marca Lampada X\t0\tNuova Marca\tLampada X\tlampadina_led\t9\t70\t0\t3000\t0\t0\t90\t5\tnota\t\n";
+    }
+    int cams = 0, lenses = 0, lights = 0;
+    CHECK(EquipmentDatabase::inspectCatalog(EquipmentDatabase::catalogPath(), cams, lenses, lights));
+    CHECK(cams == static_cast<int>(db.cameras().size()) && lights == static_cast<int>(n) + 1);
+    CHECK(db.reload(&err));
+    CHECK(db.findLight("Nuova Marca Lampada X") >= 0 && !db.lights()[db.findLight("Nuova Marca Lampada X")].custom);
+    CHECK(db.findLight("Marca Test Faro 1") >= 0);
+    CHECK(db.lights().size() == n + 2);
+    // Pulizia.
+    std::remove(EquipmentDatabase::catalogPath().c_str());
+    CHECK(db.removeLight(db.findLight("Marca Test Faro 1")));
+    db.restoreLight(1);
+    CHECK(db.saveLibrary(&err) && db.reload(&err));
+    CHECK(db.lights().size() == n && !db.lights()[1].modified);
+}
+
 // Scena di ritratto usata dai test dell'anteprima e dell'analisi.
 Scene portraitScene() {
     Scene s;
@@ -858,6 +923,7 @@ int main() {
     testUpdater();
     testLightMapCpu();
     testCustomLibrary();
+    testLightCatalog();
     testPreferences();
     testLocations();
     testShotRender();

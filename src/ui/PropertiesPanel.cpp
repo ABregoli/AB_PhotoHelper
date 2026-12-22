@@ -235,6 +235,15 @@ void PropertiesPanel::buildElement(SceneElement& e, int& yy, int fw) {
         }, this);
         yy += 36;
     }
+    if (info.emitsLight && e.kind != ElementKind::Window && e.kind != ElementKind::Monitor) {
+        auto* cat = new Fl_Button(x0, yy, fw, 28, "Scegli il modello dal catalogo luci...");
+        cat->tooltip("Produttori e modelli di illuminatori, flash e lampadine (Ctrl+Maiusc+K)");
+        cat->callback([](Fl_Widget*, void* d) {
+            auto* self = static_cast<PropertiesPanel*>(d);
+            if (self->onOpenLightCatalog) self->onOpenLightCatalog();
+        }, this);
+        yy += 36;
+    }
 
     name_ = field<Fl_Input>(yy, x0, fw, "Nome");
     name_->value(e.name.c_str());
@@ -390,6 +399,13 @@ void PropertiesPanel::fillCharacteristics(const SceneElement& e) {
         if (e.kind == ElementKind::CustomObject) row("Forma", e.shape == 1 ? "Cilindro" : "Parallelepipedo");
     }
     if (info.emitsLight) {
+        row("Modello", e.fixture.empty() ? std::string("generico") : e.fixture);
+        if (const int fi = e.fixture.empty() ? -1 : EquipmentDatabase::instance().findLight(e.fixture); fi >= 0) {
+            const LightFixture& f = EquipmentDatabase::instance().lights()[fi];
+            if (f.cri > 0) row("CRI", std::to_string(f.cri));
+            if (f.kelvinMin > 0 && f.kelvinMax > f.kelvinMin)
+                row("Regolabile", std::to_string(f.kelvinMin) + "-" + std::to_string(f.kelvinMax) + " K");
+        }
         row("Tipo di luce", info.isFlash ? "Flash (lampo)" : info.commercial ? "Luce commerciale (continua)" : "Continua");
         if (info.omnidirectional) row("Emissione", "In tutte le direzioni");
         if (info.isFlash)

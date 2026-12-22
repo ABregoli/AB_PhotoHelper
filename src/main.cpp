@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include "core/Equipment.h"
+
 #include <string>
 #include <vector>
 
@@ -28,6 +30,13 @@ int main(int argc, char** argv) {
         const int written = out ? ph::writeAiDataset(count, seed, out) : 0;
         std::fprintf(stderr, "%d scene scritte in %s\n", written, argv[2]);
         return written > 0 ? 0 : 1;
+    }
+    // "photoHelper --esporta-catalogo catalogo.txt": voci di serie nel formato del catalogo online
+    // (catalog/catalogo.txt nel repository, scaricato da "Aggiorna catalogo").
+    if (argc >= 3 && std::string(argv[1]) == "--esporta-catalogo") {
+        const bool ok = ph::EquipmentDatabase::instance().writeCatalog(argv[2]);
+        std::fprintf(stderr, ok ? "Catalogo scritto in %s\n" : "Impossibile scrivere %s\n", argv[2]);
+        return ok ? 0 : 1;
     }
     Fl::lock();  // abilita Fl::awake() per il controllo aggiornamenti in background
     ph::theme::install();

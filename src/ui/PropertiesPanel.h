@@ -37,6 +37,7 @@ public:
     std::function<void(int)> onSelect;         // selezione dall'elenco elementi
     std::function<void(int)> onDelete;         // richiesta di eliminare un elemento
     std::function<void()> onOpenCatalog;       // apre il catalogo illustrato
+    std::function<void()> onOpenLightCatalog;  // apre il catalogo luci e lampadine
 
     void resize(int x, int y, int w, int h) override;
 

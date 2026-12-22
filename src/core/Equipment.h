@@ -2,6 +2,7 @@
 // Database dell'attrezzatura: fotocamere economiche più diffuse e obiettivi compatibili.
 // I valori sono indicativi (schede tecniche dei produttori, prezzi medi del nuovo/usato in EUR).
 
+#include <istream>
 #include <string>
 #include <vector>
 
@@ -73,6 +74,31 @@ struct Lens {
     double maxApertureAt(double focal) const;
 };
 
+// Illuminatore o lampadina di un produttore. "kindId" è l'identificatore del tipo di elemento sul
+// piano (led, softbox, umbrella, flash, ringlight, neon, incandescenza, lampadina_led, striscia_led).
+// Luci continue: illuminamento a 1 m alla massima potenza (con il modificatore tipico); flash: numero guida.
+struct LightFixture {
+    std::string brand;
+    std::string model;
+    std::string kindId;
+    double powerW = 0;
+    double outputLux1m = 0;
+    double guideNumber = 0;
+    int kelvin = 5600;        // temperatura predefinita
+    int kelvinMin = 0;        // 0 = fissa
+    int kelvinMax = 0;
+    int cri = 90;
+    int priceEur = 0;
+    std::string notes;
+    std::string photoPath;
+    bool custom = false;
+    bool modified = false;
+    std::string key;
+
+    std::string displayName() const { return brand + " " + model; }
+    bool isFlash() const { return kindId == "flash"; }
+};
+
 class EquipmentDatabase {
 public:
     static const EquipmentDatabase& instance();
@@ -81,6 +107,10 @@ public:
 
     const std::vector<Camera>& cameras() const { return cameras_; }
     const std::vector<Lens>& lenses() const { return lenses_; }
+    const std::vector<LightFixture>& lights() const { return lights_; }
+    // Produttori delle luci in ordine alfabetico.
+    std::vector<std::string> lightBrands() const;
+    int findLight(const std::string& displayName) const;
 
     // Indici degli obiettivi compatibili con l'innesto della fotocamera.
     std::vector<int> lensesForCamera(int cameraIndex) const;
@@ -96,6 +126,19 @@ public:
     // Copia una foto nella cartella della libreria e restituisce il nuovo percorso.
     static std::string importPhoto(const std::string& source, const std::string& baseName, std::string* error = nullptr);
 
+    // ---- Catalogo aggiornabile da Internet (libraryDir()/catalogo.txt): voci di serie nuove o corrette.
+    static std::string catalogPath();
+    static const char* catalogUrl();
+    // Scrive tutte le voci di serie nel formato del catalogo (per pubblicarle nel repository).
+    bool writeCatalog(const std::string& path) const;
+    // Controlla un catalogo scaricato: numero di voci per tipo; false se il file non è valido.
+    static bool inspectCatalog(const std::string& path, int& cameras, int& lenses, int& lights);
+
+    int addLight(LightFixture l);
+    void updateLight(int index, const LightFixture& l);
+    bool removeLight(int index);   // solo voci personalizzate
+    void restoreLight(int index);
+
     int addCamera(Camera c);  // restituisce l'indice
     int addLens(Lens l);
     void updateCamera(int index, const Camera& c);
@@ -110,6 +153,11 @@ public:
 private:
     EquipmentDatabase();
     void loadBuiltins();
+    void loadBuiltinLights();
+    void mergeCatalog();
+    bool readEntries(std::istream& in, bool catalog);
+    std::vector<LightFixture> builtinLights_;
+    std::vector<LightFixture> lights_;
     std::vector<Camera> builtinCameras_;
     std::vector<Lens> builtinLenses_;
     int revision_ = 0;

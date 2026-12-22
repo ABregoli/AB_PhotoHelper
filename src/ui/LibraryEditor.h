@@ -10,5 +10,6 @@ namespace ph {
 // La foto scelta viene copiata nella cartella della libreria.
 bool editCameraDialog(Camera& camera, const char* title);
 bool editLensDialog(Lens& lens, const char* title);
+bool editLightDialog(LightFixture& light, const char* title);
 
 }  // namespace ph

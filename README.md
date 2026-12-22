@@ -44,6 +44,14 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   un pixel per thread della scheda video); sfocato, mosso e rumore restano sulla CPU, in parallelo.
   In *Automatica* l'anteprima usa la GPU se è una vera scheda video, in *GPU (OpenCL)* sempre; sotto
   l'immagine è indicato dove è stata calcolata e in quanto tempo.
+- **Catalogo luci e lampadine** (Attrezzatura, Ctrl+Maiusc+K): illuminatori, flash, ring light, tubi
+  fluorescenti, lampadine e strisce LED di una ventina di produttori (Godox, Aputure, Nanlite, Neewer,
+  Profoto, Elinchrom, Philips, Osram, Ledvance, IKEA...), filtrabili per produttore. Un clic applica il
+  modello alla luce selezionata (tipo, lux a 1 m o numero guida, temperatura colore) o la aggiunge al piano;
+  si possono aggiungere e modificare fonti luminose con la loro scheda e foto.
+- **Catalogo aggiornabile**: *Aggiorna catalogo* scarica da questo repository `catalog/catalogo.txt` con
+  fotocamere, obiettivi e luci nuove o corrette; le voci personalizzate e le modifiche restano.
+  `photoHelper --esporta-catalogo catalogo.txt` rigenera il file dalle voci di serie.
 - **Inquadratura sul piano**: un riquadro nell'angolo del piano mostra un'anteprima leggera di ciò che
   inquadra la fotocamera con le impostazioni consigliate, aggiornata mentre sposti gli elementi
   (Visualizza → Anteprima dell'inquadratura; doppio clic per l'anteprima completa).

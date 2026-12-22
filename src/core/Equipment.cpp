@@ -59,6 +59,92 @@ EquipmentDatabase::EquipmentDatabase() {
     for (auto& l : lenses_) l.key = l.name;
     builtinCameras_ = cameras_;
     builtinLenses_ = lenses_;
+    loadBuiltinLights();
+    mergeCatalog();
+    cameras_ = builtinCameras_;
+    lenses_ = builtinLenses_;
+    lights_ = builtinLights_;
+}
+
+void EquipmentDatabase::loadBuiltinLights() {
+    // Valori indicativi dalle schede dei produttori. Luci continue: lux a 1 m alla massima potenza con
+    // il modificatore tipico del tipo (softbox, ombrello...); lampadine nude: flusso / 4 pi.
+    // marca, modello, tipo, W, lux a 1 m, numero guida, K, K min, K max, CRI, prezzo, note
+    builtinLights_ = {
+        // Pannelli LED
+        {"Godox", "LED500LR", "led", 34, 2600, 0, 5600, 3300, 5600, 96, 120, "Pannello bicolore con alette"},
+        {"Neewer", "660 PRO II", "led", 50, 4800, 0, 5600, 3200, 5600, 97, 150, "Pannello RGB con app"},
+        {"Aputure", "amaran P60x", "led", 60, 4400, 0, 5600, 3200, 6500, 95, 300, "Pannello morbido bicolore"},
+        {"Nanlite", "Lumipad 25", "led", 25, 1300, 0, 5600, 3200, 5600, 95, 90, "Pannello sottile da tavolo"},
+        {"Elgato", "Key Light", "led", 45, 1500, 0, 5600, 2900, 7000, 94, 180, "Pannello per streaming"},
+        {"Ulanzi", "VL49", "led", 5, 450, 0, 5500, 2500, 6500, 95, 25, "Mini LED da slitta"},
+        // Luci COB con softbox
+        {"Godox", "SL60W + softbox 60x90", "softbox", 60, 1500, 0, 5600, 0, 0, 95, 160, "COB daylight"},
+        {"Godox", "SL150W II + softbox", "softbox", 150, 3500, 0, 5600, 0, 0, 96, 280, "COB daylight"},
+        {"Aputure", "amaran 100d S + Light Dome Mini", "softbox", 130, 3000, 0, 5600, 0, 0, 95, 330, "COB daylight"},
+        {"Aputure", "amaran 200x S + Light Dome", "softbox", 200, 4500, 0, 5600, 2700, 6500, 95, 450, "COB bicolore"},
+        {"Aputure", "LS 300d II + Light Dome II", "softbox", 350, 7500, 0, 5600, 0, 0, 96, 1100, "COB professionale"},
+        {"Nanlite", "Forza 60 + softbox", "softbox", 88, 1800, 0, 5600, 0, 0, 96, 300, "COB compatto"},
+        {"Neewer", "CB60 + softbox", "softbox", 70, 1500, 0, 5600, 0, 0, 97, 120, "COB economico"},
+        // Ombrelli
+        {"Godox", "SL60W + ombrello", "umbrella", 60, 1200, 0, 5600, 0, 0, 95, 140, "Ombrello diffusore 85 cm"},
+        {"Aputure", "amaran 200d S + ombrello", "umbrella", 200, 3500, 0, 5600, 0, 0, 95, 380, "Ombrello profondo"},
+        // Flash (numero guida a ISO 100 in metri, testa a circa 50 mm)
+        {"Godox", "V1", "flash", 76, 0, 45, 5600, 0, 0, 0, 230, "Testa tonda, batteria al litio"},
+        {"Godox", "TT600", "flash", 60, 0, 36, 5600, 0, 0, 0, 70, "Speedlite manuale"},
+        {"Godox", "AD200 Pro", "flash", 200, 0, 52, 5600, 0, 0, 0, 350, "Flash tascabile 200 Ws"},
+        {"Godox", "AD600 Pro", "flash", 600, 0, 87, 5600, 0, 0, 0, 800, "Flash da esterno 600 Ws"},
+        {"Profoto", "A10", "flash", 76, 0, 50, 5600, 0, 0, 0, 1100, "Testa tonda"},
+        {"Profoto", "B10X", "flash", 250, 0, 58, 5600, 0, 0, 0, 1900, "Flash compatto 250 Ws"},
+        {"Elinchrom", "ELC 500", "flash", 500, 0, 64, 5500, 0, 0, 0, 900, "Flash da studio"},
+        {"Yongnuo", "YN560 IV", "flash", 60, 0, 38, 5600, 0, 0, 0, 70, "Speedlite manuale"},
+        {"Canon", "Speedlite EL-100", "flash", 26, 0, 24, 5600, 0, 0, 0, 200, "Speedlite compatto"},
+        {"Nikon", "SB-700", "flash", 28, 0, 28, 5600, 0, 0, 0, 330, "Speedlite"},
+        {"Sony", "HVL-F60RM2", "flash", 60, 0, 40, 5600, 0, 0, 0, 550, "Speedlite"},
+        // Ring light
+        {"Neewer", "Ring light 18\"", "ringlight", 55, 1500, 0, 5600, 3200, 5600, 95, 90, "Anello bicolore"},
+        {"Godox", "LR160", "ringlight", 20, 700, 0, 5600, 3200, 5600, 95, 70, "Anello 16\""},
+        {"Elgato", "Ring Light", "ringlight", 45, 1100, 0, 5600, 2900, 7000, 94, 200, "Anello per streaming"},
+        // Tubi fluorescenti
+        {"Philips", "MASTER TL-D Super 80 36W/840", "neon", 36, 420, 0, 4000, 0, 0, 85, 6, "T8 120 cm, 3350 lm"},
+        {"Philips", "MASTER TL-D Super 80 58W/840", "neon", 58, 650, 0, 4000, 0, 0, 85, 8, "T8 150 cm, 5200 lm"},
+        {"Osram", "Lumilux T8 L 36W/865", "neon", 36, 400, 0, 6500, 0, 0, 80, 6, "T8 120 cm, luce fredda"},
+        {"Osram", "L 18W/830", "neon", 18, 170, 0, 3000, 0, 0, 80, 5, "T8 60 cm, luce calda"},
+        {"Ledvance", "Tubo LED T8 18W/840", "neon", 18, 350, 0, 4000, 0, 0, 80, 9, "Sostituto LED del tubo da 36 W"},
+        // Lampadine a incandescenza e alogene
+        {"Osram", "Classic A 60W", "incandescenza", 60, 55, 0, 2700, 0, 0, 100, 2, "710 lm"},
+        {"Philips", "Standard 100W", "incandescenza", 100, 105, 0, 2700, 0, 0, 100, 2, "1340 lm"},
+        {"Philips", "Standard 40W", "incandescenza", 40, 33, 0, 2700, 0, 0, 100, 2, "415 lm"},
+        {"Osram", "Halogen Classic 46W", "incandescenza", 46, 56, 0, 2800, 0, 0, 100, 3, "Alogena, 700 lm"},
+        {"Segula", "Vintage 40W", "incandescenza", 40, 22, 0, 2200, 0, 0, 100, 8, "Filamento decorativo, 280 lm"},
+        // Lampadine LED
+        {"Philips", "LED Classic E27 8.5W", "lampadina_led", 8.5, 64, 0, 2700, 0, 0, 80, 4, "806 lm"},
+        {"Philips", "Hue White and Color E27", "lampadina_led", 9, 85, 0, 4000, 2000, 6500, 80, 45, "1100 lm, colori"},
+        {"Ledvance", "LED Classic E27 13W", "lampadina_led", 13, 120, 0, 4000, 0, 0, 80, 6, "1521 lm"},
+        {"IKEA", "TRADFRI E27 806 lm", "lampadina_led", 8.9, 64, 0, 2700, 2200, 4000, 80, 12, "Regolabile"},
+        {"Xiaomi", "Mi Smart LED Bulb Essential", "lampadina_led", 9, 75, 0, 4000, 1700, 6500, 80, 12, "950 lm"},
+        {"Osram", "Parathom Pro E27 14W", "lampadina_led", 14, 120, 0, 2700, 0, 0, 95, 15, "1521 lm, CRI 95"},
+        // Strisce LED (per metro)
+        {"Philips", "Hue Lightstrip Plus (1 m)", "striscia_led", 10, 130, 0, 4000, 2000, 6500, 80, 30, "Prolunga da 1 m"},
+        {"Govee", "Striscia RGBIC (1 m)", "striscia_led", 7, 80, 0, 4000, 2700, 6500, 80, 10, "RGB"},
+        {"Ledvance", "LED Strip Performance (1 m)", "striscia_led", 14, 160, 0, 4000, 0, 0, 90, 12, "14 W/m"},
+        {"Nanlite", "PavoTube II 6C", "striscia_led", 7, 160, 0, 5600, 2700, 7500, 96, 150, "Tubo RGB per video"},
+    };
+    for (auto& l : builtinLights_) l.key = l.displayName();
+}
+
+std::vector<std::string> EquipmentDatabase::lightBrands() const {
+    std::vector<std::string> b;
+    for (const auto& l : lights_)
+        if (std::find(b.begin(), b.end(), l.brand) == b.end()) b.push_back(l.brand);
+    std::sort(b.begin(), b.end());
+    return b;
+}
+
+int EquipmentDatabase::findLight(const std::string& displayName) const {
+    for (int i = 0; i < static_cast<int>(lights_.size()); ++i)
+        if (lights_[i].displayName() == displayName) return i;
+    return -1;
 }
 
 void EquipmentDatabase::loadBuiltins() {
@@ -225,6 +311,15 @@ std::string lensLine(const Lens& l) {
       << '\t' << clean(l.photoPath);
     return o.str();
 }
+std::string lightLine(const LightFixture& l) {
+    std::ostringstream o;
+    o.precision(10);
+    o << "light\t" << clean(l.key) << '\t' << (l.custom ? 1 : 0) << '\t' << clean(l.brand) << '\t' << clean(l.model)
+      << '\t' << clean(l.kindId) << '\t' << l.powerW << '\t' << l.outputLux1m << '\t' << l.guideNumber << '\t' << l.kelvin
+      << '\t' << l.kelvinMin << '\t' << l.kelvinMax << '\t' << l.cri << '\t' << l.priceEur << '\t' << clean(l.notes) << '\t'
+      << clean(l.photoPath);
+    return o.str();
+}
 }  // namespace
 
 bool EquipmentDatabase::saveLibrary(std::string* error) const {
@@ -246,6 +341,8 @@ bool EquipmentDatabase::saveLibrary(std::string* error) const {
             if (c.custom || c.modified) out << cameraLine(c) << '\n';
         for (const auto& l : lenses_)
             if (l.custom || l.modified) out << lensLine(l) << '\n';
+        for (const auto& l : lights_)
+            if (l.custom || l.modified) out << lightLine(l) << '\n';
         if (!out) {
             if (error) *error = "errore di scrittura";
             return false;
@@ -267,6 +364,40 @@ bool EquipmentDatabase::loadLibrary(std::string* error) {
         if (error) *error = "file della libreria non valido";
         return false;
     }
+    if (!readEntries(in, false)) {
+        if (error) *error = "dati non validi nella libreria";
+        return false;
+    }
+    ++revision_;
+    return true;
+}
+
+// Voci di una libreria (personalizzazioni dell'utente) o del catalogo (voci di serie aggiornate).
+// Nel catalogo una voce con lo stesso nome di una di serie la sostituisce, le altre si aggiungono.
+bool EquipmentDatabase::readEntries(std::istream& in, bool catalog) {
+    auto apply = [catalog](auto& builtins, auto& current, auto item) {
+        if (catalog) {
+            item.custom = false;
+            item.modified = false;
+            for (auto& b : builtins)
+                if (b.key == item.key) {
+                    b = item;
+                    return;
+                }
+            builtins.push_back(item);
+            return;
+        }
+        if (item.custom) {
+            current.push_back(item);
+            return;
+        }
+        for (auto& b : current)
+            if (b.key == item.key) {
+                item.modified = true;
+                b = item;
+            }
+    };
+    std::string line;
     try {
         while (std::getline(in, line)) {
             const auto p = split(line);
@@ -275,42 +406,96 @@ bool EquipmentDatabase::loadLibrary(std::string* error) {
                          std::stod(p[7]), std::stod(p[8]), std::stod(p[9]), std::stoi(p[10]), std::stoi(p[11]),
                          std::stoi(p[12]), p[13] == "1", std::stod(p[14]), std::stod(p[15]), std::stod(p[16]), p[17],
                          std::stoi(p[18])};
-                c.photoPath = p[19];
-                c.key = p[1];
+                c.photoPath = catalog ? std::string() : p[19];
+                c.key = p[1].empty() ? c.displayName() : p[1];
                 c.custom = p[2] == "1";
-                if (c.custom) {
-                    cameras_.push_back(c);
-                } else {
-                    for (auto& b : cameras_)
-                        if (b.key == c.key) {
-                            c.modified = true;
-                            b = c;
-                        }
-                }
+                apply(builtinCameras_, cameras_, c);
             } else if (p[0] == "lens" && p.size() >= 15) {
                 Lens l{p[3], static_cast<Mount>(std::clamp(std::stoi(p[4]), 0, kMountCount - 1)), std::stod(p[5]),
                        std::stod(p[6]), std::stod(p[7]), std::stod(p[8]), std::stod(p[9]), p[10] == "1",
                        std::stod(p[11]), std::stod(p[12]), std::stoi(p[13])};
-                l.photoPath = p[14];
-                l.key = p[1];
+                l.photoPath = catalog ? std::string() : p[14];
+                l.key = p[1].empty() ? l.name : p[1];
                 l.custom = p[2] == "1";
-                if (l.custom) {
-                    lenses_.push_back(l);
-                } else {
-                    for (auto& b : lenses_)
-                        if (b.key == l.key) {
-                            l.modified = true;
-                            b = l;
-                        }
-                }
+                apply(builtinLenses_, lenses_, l);
+            } else if (p[0] == "light" && p.size() >= 16) {
+                LightFixture f;
+                f.brand = p[3];
+                f.model = p[4];
+                f.kindId = p[5];
+                f.powerW = std::stod(p[6]);
+                f.outputLux1m = std::stod(p[7]);
+                f.guideNumber = std::stod(p[8]);
+                f.kelvin = std::stoi(p[9]);
+                f.kelvinMin = std::stoi(p[10]);
+                f.kelvinMax = std::stoi(p[11]);
+                f.cri = std::stoi(p[12]);
+                f.priceEur = std::stoi(p[13]);
+                f.notes = p[14];
+                f.photoPath = catalog ? std::string() : p[15];
+                f.key = p[1].empty() ? f.displayName() : p[1];
+                f.custom = p[2] == "1";
+                apply(builtinLights_, lights_, f);
             }
         }
     } catch (const std::exception&) {
-        if (error) *error = "dati non validi nella libreria";
         return false;
     }
-    ++revision_;
     return true;
+}
+
+std::string EquipmentDatabase::catalogPath() { return libraryDir() + "/catalogo.txt"; }
+
+const char* EquipmentDatabase::catalogUrl() {
+    return "https://raw.githubusercontent.com/" PHOTOHELPER_UPDATE_REPO "/main/catalog/catalogo.txt";
+}
+
+void EquipmentDatabase::mergeCatalog() {
+    std::ifstream in(catalogPath());
+    std::string line;
+    if (!in || !std::getline(in, line) || line.rfind("photoHelper-catalog", 0) != 0) return;
+    // Su una copia: un catalogo rovinato non deve lasciare i dati di serie a metà.
+    const auto cams = builtinCameras_;
+    const auto lens = builtinLenses_;
+    const auto lights = builtinLights_;
+    if (!readEntries(in, true)) {
+        builtinCameras_ = cams;
+        builtinLenses_ = lens;
+        builtinLights_ = lights;
+    }
+}
+
+bool EquipmentDatabase::writeCatalog(const std::string& path) const {
+    std::ofstream out(path, std::ios::binary);
+    if (!out) return false;
+    out << "photoHelper-catalog\t1\n";
+    for (auto c : builtinCameras_) {
+        c.photoPath.clear();
+        out << cameraLine(c) << '\n';
+    }
+    for (auto l : builtinLenses_) {
+        l.photoPath.clear();
+        out << lensLine(l) << '\n';
+    }
+    for (auto l : builtinLights_) {
+        l.photoPath.clear();
+        out << lightLine(l) << '\n';
+    }
+    return static_cast<bool>(out);
+}
+
+bool EquipmentDatabase::inspectCatalog(const std::string& path, int& cameras, int& lenses, int& lights) {
+    cameras = lenses = lights = 0;
+    std::ifstream in(path);
+    std::string line;
+    if (!in || !std::getline(in, line) || line.rfind("photoHelper-catalog", 0) != 0) return false;
+    while (std::getline(in, line)) {
+        const auto p = split(line);
+        if (p[0] == "camera" && p.size() >= 20) ++cameras;
+        else if (p[0] == "lens" && p.size() >= 15) ++lenses;
+        else if (p[0] == "light" && p.size() >= 16) ++lights;
+    }
+    return cameras + lenses + lights > 0;
 }
 
 std::string EquipmentDatabase::importPhoto(const std::string& source, const std::string& baseName, std::string* error) {
@@ -335,8 +520,17 @@ std::string EquipmentDatabase::importPhoto(const std::string& source, const std:
 }
 
 bool EquipmentDatabase::reload(std::string* error) {
+    // Dati di serie da capo, più il catalogo aggiornato (che può essere appena stato scaricato).
+    loadBuiltins();
+    for (auto& c : cameras_) c.key = c.displayName();
+    for (auto& l : lenses_) l.key = l.name;
+    builtinCameras_ = cameras_;
+    builtinLenses_ = lenses_;
+    loadBuiltinLights();
+    mergeCatalog();
     cameras_ = builtinCameras_;
     lenses_ = builtinLenses_;
+    lights_ = builtinLights_;
     ++revision_;
     return loadLibrary(error);
 }
@@ -376,6 +570,39 @@ void EquipmentDatabase::updateLens(int i, const Lens& l) {
     n.key = n.custom ? n.name : lenses_[i].key;
     n.modified = !n.custom;
     lenses_[i] = n;
+    ++revision_;
+}
+
+int EquipmentDatabase::addLight(LightFixture l) {
+    l.custom = true;
+    l.modified = false;
+    l.key = l.displayName();
+    lights_.push_back(l);
+    ++revision_;
+    return static_cast<int>(lights_.size()) - 1;
+}
+
+void EquipmentDatabase::updateLight(int i, const LightFixture& l) {
+    if (i < 0 || i >= static_cast<int>(lights_.size())) return;
+    LightFixture n = l;
+    n.custom = lights_[i].custom;
+    n.key = n.custom ? n.displayName() : lights_[i].key;
+    n.modified = !n.custom;
+    lights_[i] = n;
+    ++revision_;
+}
+
+bool EquipmentDatabase::removeLight(int i) {
+    if (i < 0 || i >= static_cast<int>(lights_.size()) || !lights_[i].custom) return false;
+    lights_.erase(lights_.begin() + i);
+    ++revision_;
+    return true;
+}
+
+void EquipmentDatabase::restoreLight(int i) {
+    if (i < 0 || i >= static_cast<int>(lights_.size()) || lights_[i].custom) return;
+    for (const auto& b : builtinLights_)
+        if (b.key == lights_[i].key) lights_[i] = b;
     ++revision_;
 }
 

@@ -1,0 +1,111 @@
+photoHelper-catalog	1
+camera	Canon EOS 2000D	0	Canon	EOS 2000D	0	APS-C	22.3	14.9	24.1	100	6400	1600	0	0	0.00025	0.005	Full HD 30p	400	
+camera	Canon EOS 250D	0	Canon	EOS 250D	0	APS-C	22.3	14.9	24.1	100	25600	3200	0	0	0.00025	0.005	4K 25p	600	
+camera	Canon EOS R100	0	Canon	EOS R100	1	APS-C	22.3	14.9	24.1	100	12800	3200	0	0	0.00025	0.005	4K 25p (crop)	480	
+camera	Canon EOS R50	0	Canon	EOS R50	1	APS-C	22.3	14.9	24.2	100	32000	6400	0	0	0.00025	0.005	4K 30p	700	
+camera	Canon EOS R10	0	Canon	EOS R10	1	APS-C	22.2	14.8	24.2	100	32000	6400	0	0	0.000125	0.005	4K 60p	900	
+camera	Nikon D3500	0	Nikon	D3500	2	APS-C	23.5	15.6	24.2	100	25600	3200	0	0	0.00025	0.005	Full HD 60p	450	
+camera	Nikon D5600	0	Nikon	D5600	2	APS-C	23.5	15.6	24.2	100	25600	3200	0	0	0.00025	0.005	Full HD 60p	550	
+camera	Nikon Z30	0	Nikon	Z30	3	APS-C	23.5	15.7	20.9	100	51200	6400	0	0	0.00025	0.005	4K 30p	650	
+camera	Nikon Z50	0	Nikon	Z50	3	APS-C	23.5	15.7	20.9	100	51200	6400	0	0	0.00025	0.005	4K 30p	800	
+camera	Nikon Z fc	0	Nikon	Z fc	3	APS-C	23.5	15.7	20.9	100	51200	6400	0	0	0.00025	0.005	4K 30p	850	
+camera	Sony A6100	0	Sony	A6100	4	APS-C	23.5	15.6	24.2	100	32000	6400	0	0	0.00025	0.00625	4K 30p	700	
+camera	Sony A6400	0	Sony	A6400	4	APS-C	23.5	15.6	24.2	100	32000	6400	0	0	0.00025	0.00625	4K 30p	850	
+camera	Sony ZV-E10	0	Sony	ZV-E10	4	APS-C	23.5	15.6	24.2	100	32000	6400	0	0	0.00025	0.00625	4K 30p	600	
+camera	Sony A7 III (usata)	0	Sony	A7 III (usata)	4	Full Frame	35.6	23.8	24.2	100	51200	12800	1	5	0.000125	0.004	4K 30p	1100	
+camera	Fujifilm X-T30 II	0	Fujifilm	X-T30 II	5	APS-C	23.5	15.6	26.1	160	12800	6400	0	0	0.00025	0.005555555556	4K 30p	850	
+camera	Fujifilm X-S10	0	Fujifilm	X-S10	5	APS-C	23.5	15.6	26.1	160	12800	6400	1	6	0.00025	0.005555555556	4K 30p	900	
+camera	Panasonic Lumix G7	0	Panasonic	Lumix G7	6	MFT	17.3	13	16	200	25600	1600	0	0	0.00025	0.00625	4K 30p	400	
+camera	Panasonic Lumix G80/G85	0	Panasonic	Lumix G80/G85	6	MFT	17.3	13	16	200	25600	1600	1	5	0.00025	0.00625	4K 30p	550	
+camera	OM System OM-D E-M10 Mark IV	0	OM System	OM-D E-M10 Mark IV	6	MFT	17.3	13	20.3	200	25600	3200	1	4.5	0.00025	0.004	4K 30p	650	
+camera	Panasonic Lumix S5	0	Panasonic	Lumix S5	7	Full Frame	35.6	23.8	24.2	100	51200	12800	1	5	0.000125	0.005	4K 60p (crop)	1200	
+lens	Canon EF-S 18-55mm f/4-5.6 IS STM	0	Canon EF-S 18-55mm f/4-5.6 IS STM	0	18	55	4	5.6	22	1	4	0.25	200	
+lens	Canon EF 50mm f/1.8 STM	0	Canon EF 50mm f/1.8 STM	0	50	50	1.8	1.8	22	0	0	0.35	130	
+lens	Canon EF-S 24mm f/2.8 STM	0	Canon EF-S 24mm f/2.8 STM	0	24	24	2.8	2.8	22	0	0	0.16	150	
+lens	Canon EF-S 55-250mm f/4-5.6 IS STM	0	Canon EF-S 55-250mm f/4-5.6 IS STM	0	55	250	4	5.6	32	1	3.5	0.85	300	
+lens	Sigma 18-35mm f/1.8 DC HSM Art (EF)	0	Sigma 18-35mm f/1.8 DC HSM Art (EF)	0	18	35	1.8	1.8	16	0	0	0.28	650	
+lens	Canon RF-S 18-45mm f/4.5-6.3 IS STM	0	Canon RF-S 18-45mm f/4.5-6.3 IS STM	1	18	45	4.5	6.3	22	1	4	0.2	250	
+lens	Canon RF 50mm f/1.8 STM	0	Canon RF 50mm f/1.8 STM	1	50	50	1.8	1.8	22	0	0	0.3	200	
+lens	Canon RF 16mm f/2.8 STM	0	Canon RF 16mm f/2.8 STM	1	16	16	2.8	2.8	22	0	0	0.13	300	
+lens	Canon RF-S 55-210mm f/5-7.1 IS STM	0	Canon RF-S 55-210mm f/5-7.1 IS STM	1	55	210	5	7.1	32	1	4.5	0.7	400	
+lens	Canon RF 85mm f/2 Macro IS STM	0	Canon RF 85mm f/2 Macro IS STM	1	85	85	2	2	29	1	5	0.35	600	
+lens	Nikon AF-P DX 18-55mm f/3.5-5.6G VR	0	Nikon AF-P DX 18-55mm f/3.5-5.6G VR	2	18	55	3.5	5.6	22	1	4	0.25	180	
+lens	Nikon AF-S DX 35mm f/1.8G	0	Nikon AF-S DX 35mm f/1.8G	2	35	35	1.8	1.8	22	0	0	0.3	200	
+lens	Nikon AF-S 50mm f/1.8G	0	Nikon AF-S 50mm f/1.8G	2	50	50	1.8	1.8	16	0	0	0.45	220	
+lens	Nikon AF-P DX 70-300mm f/4.5-6.3G VR	0	Nikon AF-P DX 70-300mm f/4.5-6.3G VR	2	70	300	4.5	6.3	32	1	4	1.1	350	
+lens	Nikon Z DX 16-50mm f/3.5-6.3 VR	0	Nikon Z DX 16-50mm f/3.5-6.3 VR	3	16	50	3.5	6.3	22	1	4.5	0.2	300	
+lens	Nikon Z 40mm f/2	0	Nikon Z 40mm f/2	3	40	40	2	2	16	0	0	0.29	280	
+lens	Nikon Z 28mm f/2.8	0	Nikon Z 28mm f/2.8	3	28	28	2.8	2.8	16	0	0	0.19	280	
+lens	Nikon Z DX 50-250mm f/4.5-6.3 VR	0	Nikon Z DX 50-250mm f/4.5-6.3 VR	3	50	250	4.5	6.3	32	1	5	0.5	350	
+lens	Nikon Z DX 24mm f/1.7	0	Nikon Z DX 24mm f/1.7	3	24	24	1.7	1.7	16	0	0	0.18	300	
+lens	Sony E PZ 16-50mm f/3.5-5.6 OSS	0	Sony E PZ 16-50mm f/3.5-5.6 OSS	4	16	50	3.5	5.6	22	1	3	0.25	250	
+lens	Sigma 30mm f/1.4 DC DN Contemporary (E)	0	Sigma 30mm f/1.4 DC DN Contemporary (E)	4	30	30	1.4	1.4	16	0	0	0.3	300	
+lens	Sony FE 50mm f/1.8	0	Sony FE 50mm f/1.8	4	50	50	1.8	1.8	22	0	0	0.45	220	
+lens	Sony E 55-210mm f/4.5-6.3 OSS	0	Sony E 55-210mm f/4.5-6.3 OSS	4	55	210	4.5	6.3	32	1	3	1	300	
+lens	Viltrox AF 23mm f/1.4 (E)	0	Viltrox AF 23mm f/1.4 (E)	4	23	23	1.4	1.4	16	0	0	0.3	280	
+lens	Sony FE 28-70mm f/3.5-5.6 OSS	0	Sony FE 28-70mm f/3.5-5.6 OSS	4	28	70	3.5	5.6	22	1	3	0.3	400	
+lens	Fujifilm XC 15-45mm f/3.5-5.6 OIS PZ	0	Fujifilm XC 15-45mm f/3.5-5.6 OIS PZ	5	15	45	3.5	5.6	22	1	3	0.13	250	
+lens	Fujifilm XF 35mm f/2 R WR	0	Fujifilm XF 35mm f/2 R WR	5	35	35	2	2	16	0	0	0.35	400	
+lens	Fujifilm XF 18-55mm f/2.8-4 R LM OIS	0	Fujifilm XF 18-55mm f/2.8-4 R LM OIS	5	18	55	2.8	4	22	1	4	0.3	650	
+lens	Viltrox AF 33mm f/1.4 (X)	0	Viltrox AF 33mm f/1.4 (X)	5	33	33	1.4	1.4	16	0	0	0.4	280	
+lens	Fujifilm XC 50-230mm f/4.5-6.7 OIS II	0	Fujifilm XC 50-230mm f/4.5-6.7 OIS II	5	50	230	4.5	6.7	22	1	3.5	1.1	350	
+lens	Panasonic Lumix G Vario 14-42mm f/3.5-5.6 II	0	Panasonic Lumix G Vario 14-42mm f/3.5-5.6 II	6	14	42	3.5	5.6	22	1	3	0.2	150	
+lens	Panasonic Lumix G 25mm f/1.7	0	Panasonic Lumix G 25mm f/1.7	6	25	25	1.7	1.7	16	0	0	0.25	180	
+lens	Olympus M.Zuiko 45mm f/1.8	0	Olympus M.Zuiko 45mm f/1.8	6	45	45	1.8	1.8	22	0	0	0.5	250	
+lens	Olympus M.Zuiko 40-150mm f/4-5.6 R	0	Olympus M.Zuiko 40-150mm f/4-5.6 R	6	40	150	4	5.6	22	0	0	0.9	200	
+lens	Panasonic Lumix G Vario 12-60mm f/3.5-5.6	0	Panasonic Lumix G Vario 12-60mm f/3.5-5.6	6	12	60	3.5	5.6	22	1	3	0.2	350	
+lens	Panasonic Lumix S 20-60mm f/3.5-5.6	0	Panasonic Lumix S 20-60mm f/3.5-5.6	7	20	60	3.5	5.6	22	0	0	0.15	450	
+lens	Panasonic Lumix S 50mm f/1.8	0	Panasonic Lumix S 50mm f/1.8	7	50	50	1.8	1.8	22	0	0	0.45	400	
+lens	Sigma 85mm f/1.4 DG DN Art (L)	0	Sigma 85mm f/1.4 DG DN Art (L)	7	85	85	1.4	1.4	16	0	0	0.85	1000	
+light	Godox LED500LR	0	Godox	LED500LR	led	34	2600	0	5600	3300	5600	96	120	Pannello bicolore con alette	
+light	Neewer 660 PRO II	0	Neewer	660 PRO II	led	50	4800	0	5600	3200	5600	97	150	Pannello RGB con app	
+light	Aputure amaran P60x	0	Aputure	amaran P60x	led	60	4400	0	5600	3200	6500	95	300	Pannello morbido bicolore	
+light	Nanlite Lumipad 25	0	Nanlite	Lumipad 25	led	25	1300	0	5600	3200	5600	95	90	Pannello sottile da tavolo	
+light	Elgato Key Light	0	Elgato	Key Light	led	45	1500	0	5600	2900	7000	94	180	Pannello per streaming	
+light	Ulanzi VL49	0	Ulanzi	VL49	led	5	450	0	5500	2500	6500	95	25	Mini LED da slitta	
+light	Godox SL60W + softbox 60x90	0	Godox	SL60W + softbox 60x90	softbox	60	1500	0	5600	0	0	95	160	COB daylight	
+light	Godox SL150W II + softbox	0	Godox	SL150W II + softbox	softbox	150	3500	0	5600	0	0	96	280	COB daylight	
+light	Aputure amaran 100d S + Light Dome Mini	0	Aputure	amaran 100d S + Light Dome Mini	softbox	130	3000	0	5600	0	0	95	330	COB daylight	
+light	Aputure amaran 200x S + Light Dome	0	Aputure	amaran 200x S + Light Dome	softbox	200	4500	0	5600	2700	6500	95	450	COB bicolore	
+light	Aputure LS 300d II + Light Dome II	0	Aputure	LS 300d II + Light Dome II	softbox	350	7500	0	5600	0	0	96	1100	COB professionale	
+light	Nanlite Forza 60 + softbox	0	Nanlite	Forza 60 + softbox	softbox	88	1800	0	5600	0	0	96	300	COB compatto	
+light	Neewer CB60 + softbox	0	Neewer	CB60 + softbox	softbox	70	1500	0	5600	0	0	97	120	COB economico	
+light	Godox SL60W + ombrello	0	Godox	SL60W + ombrello	umbrella	60	1200	0	5600	0	0	95	140	Ombrello diffusore 85 cm	
+light	Aputure amaran 200d S + ombrello	0	Aputure	amaran 200d S + ombrello	umbrella	200	3500	0	5600	0	0	95	380	Ombrello profondo	
+light	Godox V1	0	Godox	V1	flash	76	0	45	5600	0	0	0	230	Testa tonda, batteria al litio	
+light	Godox TT600	0	Godox	TT600	flash	60	0	36	5600	0	0	0	70	Speedlite manuale	
+light	Godox AD200 Pro	0	Godox	AD200 Pro	flash	200	0	52	5600	0	0	0	350	Flash tascabile 200 Ws	
+light	Godox AD600 Pro	0	Godox	AD600 Pro	flash	600	0	87	5600	0	0	0	800	Flash da esterno 600 Ws	
+light	Profoto A10	0	Profoto	A10	flash	76	0	50	5600	0	0	0	1100	Testa tonda	
+light	Profoto B10X	0	Profoto	B10X	flash	250	0	58	5600	0	0	0	1900	Flash compatto 250 Ws	
+light	Elinchrom ELC 500	0	Elinchrom	ELC 500	flash	500	0	64	5500	0	0	0	900	Flash da studio	
+light	Yongnuo YN560 IV	0	Yongnuo	YN560 IV	flash	60	0	38	5600	0	0	0	70	Speedlite manuale	
+light	Canon Speedlite EL-100	0	Canon	Speedlite EL-100	flash	26	0	24	5600	0	0	0	200	Speedlite compatto	
+light	Nikon SB-700	0	Nikon	SB-700	flash	28	0	28	5600	0	0	0	330	Speedlite	
+light	Sony HVL-F60RM2	0	Sony	HVL-F60RM2	flash	60	0	40	5600	0	0	0	550	Speedlite	
+light	Neewer Ring light 18"	0	Neewer	Ring light 18"	ringlight	55	1500	0	5600	3200	5600	95	90	Anello bicolore	
+light	Godox LR160	0	Godox	LR160	ringlight	20	700	0	5600	3200	5600	95	70	Anello 16"	
+light	Elgato Ring Light	0	Elgato	Ring Light	ringlight	45	1100	0	5600	2900	7000	94	200	Anello per streaming	
+light	Philips MASTER TL-D Super 80 36W/840	0	Philips	MASTER TL-D Super 80 36W/840	neon	36	420	0	4000	0	0	85	6	T8 120 cm, 3350 lm	
+light	Philips MASTER TL-D Super 80 58W/840	0	Philips	MASTER TL-D Super 80 58W/840	neon	58	650	0	4000	0	0	85	8	T8 150 cm, 5200 lm	
+light	Osram Lumilux T8 L 36W/865	0	Osram	Lumilux T8 L 36W/865	neon	36	400	0	6500	0	0	80	6	T8 120 cm, luce fredda	
+light	Osram L 18W/830	0	Osram	L 18W/830	neon	18	170	0	3000	0	0	80	5	T8 60 cm, luce calda	
+light	Ledvance Tubo LED T8 18W/840	0	Ledvance	Tubo LED T8 18W/840	neon	18	350	0	4000	0	0	80	9	Sostituto LED del tubo da 36 W	
+light	Osram Classic A 60W	0	Osram	Classic A 60W	incandescenza	60	55	0	2700	0	0	100	2	710 lm	
+light	Philips Standard 100W	0	Philips	Standard 100W	incandescenza	100	105	0	2700	0	0	100	2	1340 lm	
+light	Philips Standard 40W	0	Philips	Standard 40W	incandescenza	40	33	0	2700	0	0	100	2	415 lm	
+light	Osram Halogen Classic 46W	0	Osram	Halogen Classic 46W	incandescenza	46	56	0	2800	0	0	100	3	Alogena, 700 lm	
+light	Segula Vintage 40W	0	Segula	Vintage 40W	incandescenza	40	22	0	2200	0	0	100	8	Filamento decorativo, 280 lm	
+light	Philips LED Classic E27 8.5W	0	Philips	LED Classic E27 8.5W	lampadina_led	8.5	64	0	2700	0	0	80	4	806 lm	
+light	Philips Hue White and Color E27	0	Philips	Hue White and Color E27	lampadina_led	9	85	0	4000	2000	6500	80	45	1100 lm, colori	
+light	Ledvance LED Classic E27 13W	0	Ledvance	LED Classic E27 13W	lampadina_led	13	120	0	4000	0	0	80	6	1521 lm	
+light	IKEA TRADFRI E27 806 lm	0	IKEA	TRADFRI E27 806 lm	lampadina_led	8.9	64	0	2700	2200	4000	80	12	Regolabile	
+light	Xiaomi Mi Smart LED Bulb Essential	0	Xiaomi	Mi Smart LED Bulb Essential	lampadina_led	9	75	0	4000	1700	6500	80	12	950 lm	
+light	Osram Parathom Pro E27 14W	0	Osram	Parathom Pro E27 14W	lampadina_led	14	120	0	2700	0	0	95	15	1521 lm, CRI 95	
+light	Philips Hue Lightstrip Plus (1 m)	0	Philips	Hue Lightstrip Plus (1 m)	striscia_led	10	130	0	4000	2000	6500	80	30	Prolunga da 1 m	
+light	Govee Striscia RGBIC (1 m)	0	Govee	Striscia RGBIC (1 m)	striscia_led	7	80	0	4000	2700	6500	80	10	RGB	
+light	Ledvance LED Strip Performance (1 m)	0	Ledvance	LED Strip Performance (1 m)	striscia_led	14	160	0	4000	0	0	90	12	14 W/m	
+light	Nanlite PavoTube II 6C	0	Nanlite	PavoTube II 6C	striscia_led	7	160	0	5600	2700	7500	96	150	Tubo RGB per video	
+light	Godox ML60II Bi + softbox	0	Godox	ML60II Bi + softbox	softbox	70	1500	0	5600	2800	6500	96	230	COB bicolore compatto	
+light	Zhiyun MOLUS X100 + softbox	0	Zhiyun	MOLUS X100 + softbox	softbox	100	2500	0	5600	2700	6200	95	250	COB bicolore tascabile	
+light	SmallRig RC 120B + softbox	0	SmallRig	RC 120B + softbox	softbox	120	3000	0	5600	2700	6500	95	220	COB bicolore	

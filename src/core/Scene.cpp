@@ -93,6 +93,14 @@ const char* ambientLabel(Ambient a) {
     return "";
 }
 
+void applyFixture(SceneElement& e, const LightFixture& f) {
+    if (const ElementKindInfo* k = kindInfoById(f.kindId)) e.kind = k->kind;
+    if (f.isFlash()) e.guideNumber = f.guideNumber;
+    else e.outputLux1m = f.outputLux1m;
+    e.colorTempK = f.kelvin;
+    e.fixture = f.displayName();
+}
+
 double ambientLux(Ambient a) {
     switch (a) {
         case Ambient::Dark: return 2;
@@ -203,7 +211,8 @@ std::string Scene::toText() const {
             << e.angleDeg << '\t' << e.powerPct << '\t' << e.colorTempK << '\t' << e.outputLux1m << '\t'
             << e.guideNumber << '\t' << e.subjectDepthM << '\t' << static_cast<int>(e.motion) << '\t'
             << cam << '\t' << lens << '\t' << e.focalMm << '\t' << (e.tripod ? 1 : 0) << '\t' << e.shape << '\t'
-            << e.objWidthM << '\t' << e.objDepthM << '\t' << e.objHeightM << '\t' << e.objColor << '\n';
+            << e.objWidthM << '\t' << e.objDepthM << '\t' << e.objHeightM << '\t' << e.objColor << '\t' << e.fixture
+            << '\n';
     }
     for (double g : guidesX) out << "guida\tx\t" << g << '\n';
     for (double g : guidesY) out << "guida\ty\t" << g << '\n';
@@ -270,6 +279,7 @@ bool Scene::load(const std::string& path) {
                     e.objHeightM = std::stod(p[19]);
                     e.objColor = static_cast<unsigned>(std::stoul(p[20]));
                 }
+                if (p.size() >= 22) e.fixture = p[21];  // modello del catalogo luci
             }
         }
     } catch (const std::exception&) {

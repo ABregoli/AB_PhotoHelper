@@ -24,6 +24,7 @@
 
 #include <cmath>
 #include <functional>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -305,6 +306,102 @@ bool editLensDialog(Lens& l, const char* title) {
         n.minFocusM = mfd->value();
         n.priceEur = static_cast<int>(price->value());
         if (!finalizePhoto(f, n.photoPath, n.name)) {
+            f.saved = false;
+            continue;
+        }
+        l = n;
+        delete f.win;
+        return true;
+    }
+    delete f.win;
+    return false;
+}
+
+bool editLightDialog(LightFixture& l, const char* title) {
+    Form f;
+    f.win = new Fl_Double_Window(16 + kLabelW + kFieldW + 24 + 300 + 16, 560, title);
+    f.win->color(theme::panelBg());
+    const int top = f.y;
+    auto* brand = f.add<Fl_Input>("Produttore");
+    brand->value(l.brand.c_str());
+    // Produttori già presenti, per non doverli riscrivere.
+    auto* known = f.add<Fl_Choice>("Produttori noti");
+    known->add("(scegli per copiare il nome)");
+    const auto brands = EquipmentDatabase::instance().lightBrands();
+    for (const auto& b : brands) known->add(menuEscape(b).c_str());
+    known->value(0);
+    struct BrandCtx {
+        Fl_Input* input;
+        std::vector<std::string> brands;
+    } bctx{brand, brands};
+    known->callback([](Fl_Widget* w, void* d) {
+        auto* ctx = static_cast<BrandCtx*>(d);
+        const int v = static_cast<Fl_Choice*>(w)->value();
+        if (v > 0 && v <= static_cast<int>(ctx->brands.size())) ctx->input->value(ctx->brands[v - 1].c_str());
+    }, &bctx);
+    auto* model = f.add<Fl_Input>("Modello");
+    model->value(l.model.c_str());
+    auto* kind = f.add<Fl_Choice>("Tipo sul piano");
+    std::vector<const ElementKindInfo*> kinds;
+    for (int k = 0; k < static_cast<int>(ElementKind::Count); ++k) {
+        const ElementKindInfo& info = kindInfo(static_cast<ElementKind>(k));
+        if (!info.emitsLight || info.kind == ElementKind::Window || info.kind == ElementKind::Monitor) continue;
+        kinds.push_back(&info);
+        kind->add(menuEscape(info.label).c_str());
+        if (l.kindId == info.id) kind->value(static_cast<int>(kinds.size()) - 1);
+    }
+    if (kind->value() < 0) kind->value(0);
+    auto* power = f.number("Potenza (W)", l.powerW, 0, 5000, 1);
+    auto* lux = f.number("Lux a 1 m (luci continue)", l.outputLux1m, 0, 200000, 10);
+    lux->tooltip("Illuminamento a 1 m alla massima potenza, con il modificatore tipico.\n"
+                 "Lampadine nude: flusso in lumen diviso 12,6.");
+    auto* gn = f.number("Numero guida (flash, ISO 100)", l.guideNumber, 0, 200, 1);
+    auto* k = f.number("Temperatura colore (K)", l.kelvin, 1500, 10000, 50);
+    auto* kmin = f.number("Regolabile da (K, 0 = fissa)", l.kelvinMin, 0, 10000, 50);
+    auto* kmax = f.number("Regolabile fino a (K)", l.kelvinMax, 0, 10000, 50);
+    auto* cri = f.number("CRI (resa cromatica)", l.cri, 0, 100, 1);
+    auto* price = f.number("Prezzo indicativo (\xE2\x82\xAC)", l.priceEur, 0, 20000, 1);
+    auto* notes = f.add<Fl_Input>("Note");
+    notes->value(l.notes.c_str());
+    buildPhotoPanel(f, l.photoPath, top, f.y - top);
+    struct IconCtx {
+        Fl_Choice* kind;
+        std::vector<const ElementKindInfo*> kinds;
+    };
+    auto ictx = std::make_shared<IconCtx>(IconCtx{kind, kinds});
+    f.photo->fallback = [ictx](int x, int y, int w, int h) {
+        const int v = std::max(0, ictx->kind->value());
+        const int s = std::min(w, h - 16);
+        drawKindIcon(ictx->kinds[v]->kind, x + (w - s) / 2, y, s, s);
+    };
+    kind->callback([](Fl_Widget*, void* d) { static_cast<Form*>(d)->photo->redraw(); }, &f);
+    addButtons(f, f.win->w());
+
+    while (runModal(f)) {
+        if (!*brand->value() || !*model->value()) {
+            fl_alert("Inserisci produttore e modello.");
+            f.saved = false;
+            continue;
+        }
+        LightFixture n = l;
+        n.brand = brand->value();
+        n.model = model->value();
+        n.kindId = kinds[std::max(0, kind->value())]->id;
+        n.powerW = power->value();
+        n.outputLux1m = lux->value();
+        n.guideNumber = gn->value();
+        if (n.isFlash() ? n.guideNumber <= 0 : n.outputLux1m <= 0) {
+            fl_alert(n.isFlash() ? "Per un flash serve il numero guida." : "Per una luce continua servono i lux a 1 m.");
+            f.saved = false;
+            continue;
+        }
+        n.kelvin = static_cast<int>(k->value());
+        n.kelvinMin = static_cast<int>(kmin->value());
+        n.kelvinMax = static_cast<int>(std::max(kmax->value(), kmin->value()));
+        n.cri = static_cast<int>(cri->value());
+        n.priceEur = static_cast<int>(price->value());
+        n.notes = notes->value();
+        if (!finalizePhoto(f, n.photoPath, n.displayName())) {
             f.saved = false;
             continue;
         }

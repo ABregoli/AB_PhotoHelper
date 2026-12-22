@@ -88,6 +88,7 @@ struct SceneElement {
     int shape = 0;              // 0 = parallelepipedo, 1 = cilindro
     double objWidthM = 0.6, objDepthM = 0.4, objHeightM = 0.8;
     unsigned objColor = 0x8C7A6A;  // RGB
+    std::string fixture;           // modello del catalogo luci (vuoto = generico)
 
     const ElementKindInfo& info() const { return kindInfo(kind); }
     // Ingombro reale sul piano (per l'oggetto personalizzabile dipende dalle misure scelte).
@@ -106,6 +107,10 @@ const char* goalLabel(ShootGoal g);
 enum class Ambient { Dark, DimIndoor, BrightIndoor, Overcast, Shade, Sunny };
 const char* ambientLabel(Ambient a);
 double ambientLux(Ambient a);
+
+struct LightFixture;
+// Applica a una luce i dati di un modello del catalogo (tipo, potenza, temperatura colore).
+void applyFixture(SceneElement& e, const LightFixture& f);
 
 class Scene {
 public:
