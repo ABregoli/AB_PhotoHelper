@@ -167,7 +167,14 @@ void DockPanel::draw() {
         fl_pop_clip();
         return;
     }
-    // Pannello aperto: sfondo, intestazione e figli.
+    // Pannello aperto: se è cambiato solo un figlio (per esempio lo scorrimento delle
+    // caratteristiche) si ridisegna solo quello, senza cancellare il resto del pannello.
+    if (!(damage() & FL_DAMAGE_ALL)) {
+        draw_children();
+        fl_pop_clip();
+        return;
+    }
+    // Sfondo, intestazione e figli.
     fl_color(color());
     fl_rectf(x(), y(), w(), h());
     theme::verticalGradient(x(), y(), w(), kHeaderH, theme::headerTop(), theme::headerBottom());

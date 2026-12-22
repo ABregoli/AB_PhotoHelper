@@ -44,6 +44,13 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
   un pixel per thread della scheda video); sfocato, mosso e rumore restano sulla CPU, in parallelo.
   In *Automatica* l'anteprima usa la GPU se è una vera scheda video, in *GPU (OpenCL)* sempre; sotto
   l'immagine è indicato dove è stata calcolata e in quanto tempo.
+- **Inquadratura sul piano**: un riquadro nell'angolo del piano mostra un'anteprima leggera di ciò che
+  inquadra la fotocamera con le impostazioni consigliate, aggiornata mentre sposti gli elementi
+  (Visualizza → Anteprima dell'inquadratura; doppio clic per l'anteprima completa).
+- **Potenza delle luci**: senza selezione, nel pannello *Caratteristiche* c'è un cursore per ogni luce e
+  uno per regolarle tutte insieme; sul piano Alt+rotellina o i tasti + e - cambiano la potenza della luce
+  selezionata, indicata anche nella sua etichetta. I fasci di luce si sommano e sfumano tra loro e le
+  etichette si dispongono in modo da non coprirsi.
 - **Assistente AI locale** (menu *Scatto*, Ctrl+J): un modello linguistico eseguito sul PC con
   [llama.cpp](https://github.com/ggml-org/llama.cpp), incluso nell'eseguibile (nessuna DLL, nessun
   servizio in rete). Il **modello mini** (`models/photohelper-mini.gguf`, circa 7 MB) è stato

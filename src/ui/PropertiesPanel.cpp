@@ -57,7 +57,8 @@ std::string fmt(const char* f, double v) {
 PropertiesPanel::PropertiesPanel(int X, int Y, int W, int H, Scene& scene) : Fl_Group(X, Y, W, H), scene_(scene) {
     scroll_ = new Fl_Scroll(X, Y, W, H);
     scroll_->type(Fl_Scroll::VERTICAL);
-    scroll_->box(FL_NO_BOX);
+    scroll_->box(FL_FLAT_BOX);
+    scroll_->color(theme::panelBg());
     scroll_->end();
     end();
     resizable(scroll_);
@@ -107,6 +108,9 @@ void PropertiesPanel::rebuild() {
     name_ = nullptr;
     posX_ = posY_ = nullptr;
     angle_ = focal_ = nullptr;
+    power_ = nullptr;
+    lightPowers_.clear();
+    allPower_ = nullptr;
     lens_ = nullptr;
     objW_ = objD_ = nullptr;
     colorBtn_ = nullptr;
@@ -169,6 +173,32 @@ void PropertiesPanel::buildScene(int& yy, int fw) {
         if (fpsValues[i] == scene_.videoFps) fps->value(i);
     fps->callback(cbFps, this);
 
+    // Potenza di tutte le luci, senza doverle selezionare una per una.
+    bool anyLight = false;
+    for (const auto& el : scene_.elements()) anyLight = anyLight || el.info().emitsLight;
+    if (anyLight) {
+        yy = addSection("Potenza delle luci", yy + 4, fw);
+        allPower_ = field<Fl_Value_Slider>(yy, x0, fw, "Tutte le luci (% della potenza attuale)");
+        allPower_->type(FL_HOR_NICE_SLIDER);
+        allPower_->range(10, 200);
+        allPower_->step(5);
+        allPower_->value(100);
+        allPowerLast_ = 100;
+        allPower_->tooltip("Alza o abbassa insieme tutte le luci, mantenendo i rapporti tra loro");
+        allPower_->callback(cbLightPower, this);
+        for (const auto& el : scene_.elements()) {
+            if (!el.info().emitsLight) continue;
+            auto* sl = field<Fl_Value_Slider>(yy, x0, fw, "");
+            sl->copy_label((el.name + " (%)").c_str());
+            sl->type(FL_HOR_NICE_SLIDER);
+            sl->range(1, 100);
+            sl->step(1);
+            sl->value(el.powerPct);
+            sl->callback(cbLightPower, this);
+            lightPowers_.emplace_back(sl, el.id);
+        }
+    }
+
     yy = addSection("Elementi sul piano", yy + 4, fw);
     list_ = new Fl_Browser(x0, yy, fw, 220);
     list_->type(FL_HOLD_BROWSER);
@@ -230,12 +260,13 @@ void PropertiesPanel::buildElement(SceneElement& e, int& yy, int fw) {
 
     if (info.emitsLight) {
         yy = addSection("Luce", yy + 4, fw);
-        auto* power = field<Fl_Value_Slider>(yy, x0, fw, "Potenza (%)");
+        auto* power = power_ = field<Fl_Value_Slider>(yy, x0, fw, "Potenza (%)");
         power->type(FL_HOR_NICE_SLIDER);
         power->range(1, 100);
         power->step(1);
         power->value(e.powerPct);
         power->callback(cbPower, this);
+        power->tooltip("Anche sul piano: Alt+rotellina o i tasti + e - sulla luce selezionata");
         auto* k = field<Fl_Value_Slider>(yy, x0, fw, "Temperatura colore (K)");
         k->type(FL_HOR_NICE_SLIDER);
         k->range(2000, 8000);
@@ -410,6 +441,7 @@ void PropertiesPanel::refreshValues() {
     if (posX_) posX_->value(std::round(e->x * 100) / 100);
     if (posY_) posY_->value(std::round(e->y * 100) / 100);
     if (angle_) angle_->value(std::fmod(e->angleDeg + 360.0, 360.0));
+    if (power_) power_->value(e->powerPct);
 }
 
 // ------------------------------------------------------------------ callback
@@ -436,6 +468,25 @@ void PropertiesPanel::cbPower(Fl_Widget* w, void* data) {
     if (auto* e = ELEM) e->powerPct = static_cast<Fl_Valuator*>(w)->value();
     SELF->fillCharacteristics(*ELEM);
     SELF->changed();
+}
+void PropertiesPanel::cbLightPower(Fl_Widget* w, void* data) {
+    auto* self = SELF;
+    if (w == self->allPower_) {
+        // Scala relativa all'ultima posizione del cursore, così si può muovere avanti e indietro.
+        const double now = self->allPower_->value();
+        const double f = now / std::max(1.0, self->allPowerLast_);
+        self->allPowerLast_ = now;
+        for (auto& [sl, id] : self->lightPowers_)
+            if (SceneElement* e = self->scene_.find(id)) {
+                e->powerPct = std::clamp(e->powerPct * f, 1.0, 100.0);
+                sl->value(std::round(e->powerPct));
+            }
+    } else {
+        for (auto& [sl, id] : self->lightPowers_)
+            if (sl == w)
+                if (SceneElement* e = self->scene_.find(id)) e->powerPct = sl->value();
+    }
+    self->changed();
 }
 void PropertiesPanel::cbKelvin(Fl_Widget* w, void* data) {
     if (auto* e = ELEM) e->colorTempK = static_cast<int>(static_cast<Fl_Valuator*>(w)->value());

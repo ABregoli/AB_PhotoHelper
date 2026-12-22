@@ -16,6 +16,7 @@
 #include "SceneCanvas.h"
 #include "ShotPreviewWindow.h"
 #include "AssistantWindow.h"
+#include "CameraPreviewBox.h"
 #include "PersonalTrainingWindow.h"
 
 #include <FL/Fl.H>
@@ -65,7 +66,8 @@ enum Action {
     ActRulers,
     ActClearGuides,
     ActAssistant,
-    ActTraining
+    ActTraining,
+    ActCameraBox
 };
 
 constexpr int kLocationBase = 1000;
@@ -114,6 +116,7 @@ MainWindow::MainWindow(int W, int H)
     menu_->add("&Visualizza/&Ancora tutti i pannelli", 0, menuCb, act(ActPinAll));
     menu_->add("&Visualizza/Tutti i pannelli a &scomparsa", 0, menuCb, act(ActAutoHideAll), FL_MENU_DIVIDER);
     menu_->add("&Visualizza/&Mappa della luce sul piano", FL_COMMAND + 'l', menuCb, act(ActLightMap), FL_MENU_TOGGLE);
+    menu_->add("&Visualizza/Anteprima dell'&inquadratura", FL_COMMAND + FL_SHIFT + 'i', menuCb, act(ActCameraBox), FL_MENU_TOGGLE | FL_MENU_VALUE);
     menu_->add("&Visualizza/R&ighelli e guide", FL_COMMAND + FL_SHIFT + 'r', menuCb, act(ActRulers), FL_MENU_TOGGLE | FL_MENU_VALUE);
     menu_->add("&Visualizza/Rimuovi tutte le &guide", 0, menuCb, act(ActClearGuides));
     menu_->add("&Visualizza/&Reimposta vista del piano", FL_COMMAND + '0', menuCb, act(ActResetView));
@@ -131,6 +134,16 @@ MainWindow::MainWindow(int W, int H)
 
     // Il piano va aggiunto prima dei pannelli: così i pannelli a scomparsa si disegnano sopra.
     canvas_ = new SceneCanvas(0, kMenuH, W, H - kMenuH - kStatusH, scene_);
+    // Riquadro dell'inquadratura: sopra il piano, sotto i pannelli.
+    cameraBox_ = new CameraPreviewBox(0, kMenuH);
+    canvas_->onDrawn = [this] {
+        if (cameraBox_->visible()) cameraBox_->damage(FL_DAMAGE_ALL);
+    };
+    cameraBox_->onOpenPreview = [this] { openPreview(0); };
+    cameraBox_->onLayoutChange = [this] {
+        Fl::remove_timeout(layoutTimer, this);
+        Fl::add_timeout(0, layoutTimer, this);
+    };
 
     bottomDock_ = new DockPanel(DockPanel::Side::Bottom, "Impostazioni consigliate (motore AI)", 230);
     bottomDock_->content()->begin();
@@ -216,6 +229,10 @@ void MainWindow::doLayout() {
     // Il pannello inferiore occupa la larghezza tra i pannelli laterali.
     const int midX = leftSpace, midW = W - leftSpace - rightSpace;
     canvas_->resize(midX, top, std::max(50, midW), std::max(50, bottom - top - bottomSpace));
+    // Inquadratura nell'angolo in basso a destra del piano.
+    cameraBox_->resize(canvas_->x() + canvas_->w() - cameraBox_->boxWidth() - 12,
+                       canvas_->y() + canvas_->h() - cameraBox_->boxHeight() - 12, cameraBox_->boxWidth(),
+                       cameraBox_->boxHeight());
 
     auto place = [&](DockPanel* d, int x, int y, int w, int h) {
         if (d->hiddenPanel()) {
@@ -278,6 +295,7 @@ void MainWindow::recompute() {
     results_->show(r);
     if (preview_ && preview_->shown()) preview_->sceneChanged(r);
     if (assistant_) assistant_->sceneChanged(r);
+    if (cameraBox_->visible()) cameraBox_->request(scene_, r);
     if (r.valid) {
         char buf[200];
         std::snprintf(buf, sizeof buf, "%s   %s   ISO %d   %dK", SettingsEngine::formatAperture(r.aperture).c_str(),
@@ -516,6 +534,10 @@ void MainWindow::loadPreferences() {
     updateMenuToggles();
     // Vista del piano.
     canvas_->setShowRulers(p.getBool("piano.righelli", true));
+    if (!p.getBool("piano.inquadratura", true)) cameraBox_->hide();
+    cameraBox_->setCollapsed(p.getBool("piano.inquadratura_ridotta", false));
+    cameraBox_->setSizeLevel(p.getInt("piano.inquadratura_dim", 1));
+    setMenuToggle(ActCameraBox, cameraBox_->visible() != 0);
     canvas_->setShowLightMap(p.getBool("piano.mappa_luce", false));
     setMenuToggle(ActRulers, canvas_->showRulers());
     setMenuToggle(ActLightMap, canvas_->showLightMap());
@@ -540,6 +562,9 @@ void MainWindow::savePreferences() {
         p.set(k + ".nascosto", dk.d->hiddenPanel());
     }
     p.set("piano.righelli", canvas_->showRulers());
+    p.set("piano.inquadratura", cameraBox_->visible() != 0);
+    p.set("piano.inquadratura_ridotta", cameraBox_->collapsed());
+    p.set("piano.inquadratura_dim", cameraBox_->sizeLevel());
     p.set("piano.mappa_luce", canvas_->showLightMap());
     const auto m = ComputeBackend::instance().mode();
     p.set("elaborazione", m == ComputeBackend::Mode::Cpu ? 1 : m == ComputeBackend::Mode::Gpu ? 2 : 0);
@@ -707,6 +732,14 @@ void MainWindow::menuCb(Fl_Widget* w, void* data) {
         case ActLightMap: self->canvas_->setShowLightMap(!self->canvas_->showLightMap()); break;
         case ActCatalog: self->openCatalog(); break;
         case ActPreview: self->openPreview(0); break;
+        case ActCameraBox:
+            if (self->cameraBox_->visible()) self->cameraBox_->hide();
+            else {
+                self->cameraBox_->show();
+                self->cameraBox_->request(self->scene_, self->lastRec_);
+            }
+            self->canvas_->redraw();
+            break;
         case ActRulers: self->canvas_->setShowRulers(!self->canvas_->showRulers()); break;
         case ActClearGuides: self->canvas_->clearGuides(); break;
         case ActAnalyze: self->openPreview(1); break;

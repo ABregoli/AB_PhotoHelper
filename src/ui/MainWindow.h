@@ -23,6 +23,7 @@ class EquipmentCatalog;
 class ShotPreviewWindow;
 class AssistantWindow;
 class PersonalTrainingWindow;
+class CameraPreviewBox;
 
 class MainWindow : public Fl_Double_Window {
 public:
@@ -74,6 +75,7 @@ private:
     bool updateBusy_ = false;
     EquipmentCatalog* catalog_ = nullptr;
     ShotPreviewWindow* preview_ = nullptr;
+    CameraPreviewBox* cameraBox_ = nullptr;
     AssistantWindow* assistant_ = nullptr;
     void openAssistant();
     PersonalDataset dataset_;

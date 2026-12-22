@@ -14,6 +14,9 @@
 #include <FL/Fl_Value_Input.H>
 #include <FL/Fl_Value_Slider.H>
 
+#include <utility>
+#include <vector>
+
 #include "Icons.h"
 
 #include <functional>
@@ -77,6 +80,12 @@ private:
     Fl_Value_Input* posX_ = nullptr;
     Fl_Value_Input* posY_ = nullptr;
     Fl_Value_Slider* angle_ = nullptr;
+    Fl_Value_Slider* power_ = nullptr;
+    // Scena senza selezione: un cursore di potenza per ogni luce (cursore, id dell'elemento).
+    std::vector<std::pair<Fl_Value_Slider*, int>> lightPowers_;
+    Fl_Value_Slider* allPower_ = nullptr;
+    double allPowerLast_ = 100;
+    static void cbLightPower(Fl_Widget*, void*);
     Fl_Value_Slider* focal_ = nullptr;
     Fl_Choice* lens_ = nullptr;
     Fl_Browser* specs_ = nullptr;

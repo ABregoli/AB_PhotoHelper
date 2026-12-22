@@ -165,6 +165,7 @@ add_executable(photoHelper WIN32
   src/ui/SceneCanvas.cpp
   src/ui/ShotPreviewWindow.cpp
   src/ui/PersonalTrainingWindow.cpp
+  src/ui/CameraPreviewBox.cpp
   src/ui/AssistantWindow.cpp
   src/ui/Theme.cpp
 )

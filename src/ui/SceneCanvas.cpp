@@ -30,6 +30,35 @@ Fl_Color colorForKelvin(int k) {
     if (k <= 6000) return fl_rgb_color(255, 245, 210);
     return fl_rgb_color(210, 228, 255);
 }
+// Apertura (semi-angolo in radianti) e portata in metri del fascio disegnato per una luce.
+double beamSpread(const SceneElement& e) {
+    if (e.info().omnidirectional) return kPi;  // lampadina nuda: tutto intorno
+    switch (e.kind) {
+        case ElementKind::Flash: return 0.55;
+        case ElementKind::LedPanel: return 0.5;
+        case ElementKind::Monitor: return 0.7;
+        case ElementKind::Window: return 1.1;
+        case ElementKind::FluorescentTube: return 1.4;
+        case ElementKind::LedStrip: return 1.2;
+        default: return 0.9;
+    }
+}
+double beamReachM(const SceneElement& e) {
+    // Le luci commerciali sono molto più deboli di quelle fotografiche.
+    return (1.2 + 2.6 * e.powerPct / 100.0) * (e.info().commercial ? 0.55 : 1.0);
+}
+
+struct LabelBox {
+    int x, y, w, h;
+    bool overlaps(const LabelBox& o) const {
+        return x < o.x + o.w && o.x < x + w && y < o.y + o.h && o.y < y + h;
+    }
+    int overlapArea(const LabelBox& o) const {
+        const int ox = std::min(x + w, o.x + o.w) - std::max(x, o.x);
+        const int oy = std::min(y + h, o.y + o.h) - std::max(y, o.y);
+        return ox > 0 && oy > 0 ? ox * oy : 0;
+    }
+};
 }  // namespace
 
 SceneCanvas::SceneCanvas(int X, int Y, int W, int H, Scene& scene) : Fl_Widget(X, Y, W, H), scene_(scene) {
@@ -270,6 +299,8 @@ int SceneCanvas::handle(int event) {
                 originX_ = Fl::event_x() - x() - static_cast<int>(mx * scale_);
                 originY_ = Fl::event_y() - y() - static_cast<int>(my * scale_);
                 redraw();
+            } else if (Fl::event_state(FL_ALT) && adjustPower(dy < 0 ? 5.0 : -5.0)) {
+                // Alt+rotellina: potenza della luce selezionata.
             } else if (SceneElement* e = scene_.find(selectedId_)) {
                 const double step = Fl::event_state(FL_SHIFT) ? 1.0 : 15.0;
                 e->angleDeg = std::fmod(e->angleDeg + dy * step + 360.0, 360.0);
@@ -283,6 +314,14 @@ int SceneCanvas::handle(int event) {
                 select(0);
                 changed();
                 return 1;
+            }
+            // + e - (anche del tastierino): potenza della luce selezionata.
+            if (selectedId_ && !Fl::event_state(FL_CTRL)) {
+                const int k = Fl::event_key();
+                const char* t = Fl::event_text();
+                const bool plus = k == FL_KP + '+' || (t && t[0] == '+');
+                const bool minus = k == FL_KP + '-' || (t && t[0] == '-');
+                if ((plus || minus) && adjustPower(plus ? 5.0 : -5.0)) return 1;
             }
             if (Fl::event_key() == FL_Escape && hasMeasure_) {
                 hasMeasure_ = false;
@@ -415,21 +454,11 @@ const Fl_Color kShadow = fl_rgb_color(196, 201, 212);
 
 // Fascio di luce con caduta graduale: settori concentrici dal più esterno (tenue) al più interno.
 void SceneCanvas::drawBeam(const SceneElement& e) {
+    // Versione vettoriale, usata sopra la mappa della luce (dove i fasci restano solo un'indicazione).
     const double a = e.angleDeg * kPi / 180.0;
     const int cx = toPxX(e.x), cy = toPxY(e.y);
-    double spread = 0.9;
-    switch (e.kind) {
-        case ElementKind::Flash: spread = 0.55; break;
-        case ElementKind::LedPanel: spread = 0.5; break;
-        case ElementKind::Monitor: spread = 0.7; break;
-        case ElementKind::Window: spread = 1.1; break;
-        case ElementKind::FluorescentTube: spread = 1.4; break;
-        case ElementKind::LedStrip: spread = 1.2; break;
-        default: break;
-    }
-    if (e.info().omnidirectional) spread = kPi;  // lampadina nuda: tutto intorno
-    // Le luci commerciali sono molto più deboli di quelle fotografiche.
-    const double reach = (1.2 + 2.6 * e.powerPct / 100.0) * (e.info().commercial ? 0.55 : 1.0) * scale_;
+    const double spread = beamSpread(e);
+    const double reach = beamReachM(e) * scale_;
     const Fl_Color beam = colorForKelvin(e.colorTempK);
     const Fl_Color bg = fl_rgb_color(248, 249, 251);
     constexpr int kSteps = 7;
@@ -445,6 +474,210 @@ void SceneCanvas::drawBeam(const SceneElement& e) {
         }
         fl_end_complex_polygon();
     }
+}
+
+void SceneCanvas::drawLightLayer() {
+    const int W = w(), H = h();
+    if (W <= 0 || H <= 0) return;
+    struct Beam {
+        double cx, cy, dx, dy, reach, cosOuter, cosInner;
+        bool omni;
+        float tint[3];
+    };
+    struct Cone {
+        double cx, cy, dx, dy, reach, cosHalf;
+    };
+    std::vector<Beam> beams;
+    std::vector<Cone> cones;
+    std::vector<double> key{double(W), double(H), scale_, double(originX_), double(originY_)};
+    const auto& db = EquipmentDatabase::instance();
+    for (const auto& e : scene_.elements()) {
+        const double a = e.angleDeg * kPi / 180.0;
+        if (e.kind == ElementKind::ShootPoint) {
+            if (e.cameraIndex < 0 || e.cameraIndex >= static_cast<int>(db.cameras().size())) continue;
+            const double fov = SettingsEngine::horizontalFov(e.focalMm, db.cameras()[e.cameraIndex].sensorWidthMm) * kPi / 180.0;
+            cones.push_back({(e.x * scale_ + originX_), (e.y * scale_ + originY_), std::cos(a), std::sin(a), 8.0 * scale_,
+                             std::cos(fov / 2)});
+            key.insert(key.end(), {1.0, e.x, e.y, a, fov});
+        } else if (e.info().emitsLight) {
+            const double spread = beamSpread(e);
+            Beam b;
+            b.cx = e.x * scale_ + originX_;
+            b.cy = e.y * scale_ + originY_;
+            b.dx = std::cos(a);
+            b.dy = std::sin(a);
+            b.reach = beamReachM(e) * scale_;
+            b.omni = spread >= kPi - 1e-6;
+            b.cosOuter = std::cos(std::min(spread, kPi));
+            b.cosInner = std::cos(std::min(spread, kPi) * 0.7);
+            uchar r, g, bl;
+            Fl::get_color(colorForKelvin(e.colorTempK), r, g, bl);
+            // Tinta rispetto al bianco: i fasci si sommano come luce, non si coprono.
+            b.tint[0] = (255.f - r) / 255.f;
+            b.tint[1] = (255.f - g) / 255.f;
+            b.tint[2] = (255.f - bl) / 255.f;
+            beams.push_back(b);
+            key.insert(key.end(), {2.0, e.x, e.y, a, e.powerPct, double(e.colorTempK), double(e.kind)});
+        }
+    }
+    if (key != layerKey_ || layer_.size() != static_cast<size_t>(W) * H * 3) {
+        layerKey_ = key;
+        // Calcolo a metà risoluzione e ingrandimento bilineare: i fasci sono sfumati.
+        const int hw = (W + 1) / 2 + 1, hh = (H + 1) / 2 + 1;
+        std::vector<float> half(static_cast<size_t>(hw) * hh * 3);
+        const float top[3] = {232, 236, 243}, mid[3] = {252, 252, 253}, bot[3] = {226, 230, 238};
+        const float blue[3] = {90, 140, 220};
+        for (int j = 0; j < hh; ++j) {
+            const double py = j * 2.0;
+            const float t = static_cast<float>(std::clamp(py / std::max(1, H), 0.0, 1.0));
+            float bg[3];
+            for (int c = 0; c < 3; ++c)
+                bg[c] = t < 0.5f ? top[c] + (mid[c] - top[c]) * (t * 2) : mid[c] + (bot[c] - mid[c]) * ((t - 0.5f) * 2);
+            for (int i = 0; i < hw; ++i) {
+                const double px = i * 2.0;
+                float light = 0, dim[3] = {0, 0, 0};
+                for (const auto& b : beams) {
+                    const double vx = px - b.cx, vy = py - b.cy;
+                    const double r2 = vx * vx + vy * vy;
+                    if (r2 >= b.reach * b.reach) continue;
+                    const double r = std::sqrt(r2);
+                    double ang = 1;
+                    if (!b.omni && r > 1e-6) {
+                        const double c = (vx * b.dx + vy * b.dy) / r;
+                        if (c <= b.cosOuter) continue;
+                        ang = c >= b.cosInner ? 1.0 : (c - b.cosOuter) / (b.cosInner - b.cosOuter);
+                        ang = ang * ang * (3 - 2 * ang);
+                    }
+                    const double f = 1 - r / b.reach;
+                    const float k = static_cast<float>(ang * (0.12 + 0.63 * f * f));
+                    light += k;
+                    for (int c = 0; c < 3; ++c) dim[c] += k * b.tint[c];
+                }
+                float* o = &half[(static_cast<size_t>(j) * hw + i) * 3];
+                for (int c = 0; c < 3; ++c) {
+                    // Il colore della luce schiarisce lo sfondo verso il bianco e lo tinge.
+                    const float l = std::min(light, 1.0f);
+                    const float tint = light > 0 ? dim[c] / light : 0.f;
+                    const float lit = 255.f * (1.f - std::min(1.f, tint * 1.5f));
+                    o[c] = bg[c] + (lit - bg[c]) * l * 0.85f;
+                }
+                for (const auto& cn : cones) {
+                    const double vx = px - cn.cx, vy = py - cn.cy;
+                    const double r = std::sqrt(vx * vx + vy * vy);
+                    if (r < 1e-6 || r > cn.reach) continue;
+                    if ((vx * cn.dx + vy * cn.dy) / r < cn.cosHalf) continue;
+                    for (int c = 0; c < 3; ++c) o[c] = o[c] * 0.88f + blue[c] * 0.12f;
+                }
+            }
+        }
+        layer_.resize(static_cast<size_t>(W) * H * 3);
+        for (int y2 = 0; y2 < H; ++y2) {
+            const float fy = y2 * 0.5f;
+            const int j0 = std::min(hh - 2, static_cast<int>(fy));
+            const float ty = fy - j0;
+            for (int x2 = 0; x2 < W; ++x2) {
+                const float fx = x2 * 0.5f;
+                const int i0 = std::min(hw - 2, static_cast<int>(fx));
+                const float tx = fx - i0;
+                const float* a00 = &half[(static_cast<size_t>(j0) * hw + i0) * 3];
+                const float* a10 = a00 + 3;
+                const float* a01 = a00 + static_cast<size_t>(hw) * 3;
+                const float* a11 = a01 + 3;
+                unsigned char* d = &layer_[(static_cast<size_t>(y2) * W + x2) * 3];
+                for (int c = 0; c < 3; ++c) {
+                    const float v = (a00[c] * (1 - tx) + a10[c] * tx) * (1 - ty) + (a01[c] * (1 - tx) + a11[c] * tx) * ty;
+                    d[c] = static_cast<unsigned char>(std::clamp(v, 0.f, 255.f));
+                }
+            }
+        }
+    }
+    fl_draw_image(layer_.data(), x(), y(), W, H, 3);
+    // Bordi del campo inquadrato.
+    for (const auto& e : scene_.elements())
+        if (e.kind == ElementKind::ShootPoint) {
+            if (e.cameraIndex < 0 || e.cameraIndex >= static_cast<int>(db.cameras().size())) continue;
+            const double fov = SettingsEngine::horizontalFov(e.focalMm, db.cameras()[e.cameraIndex].sensorWidthMm) * kPi / 180.0;
+            const double a = e.angleDeg * kPi / 180.0, reach = 8.0 * scale_;
+            const int cx = toPxX(e.x), cy = toPxY(e.y);
+            fl_color(fl_rgb_color(90, 140, 220));
+            fl_line_style(FL_DASH, 1);
+            fl_line(cx, cy, cx + static_cast<int>(std::cos(a - fov / 2) * reach), cy + static_cast<int>(std::sin(a - fov / 2) * reach));
+            fl_line(cx, cy, cx + static_cast<int>(std::cos(a + fov / 2) * reach), cy + static_cast<int>(std::sin(a + fov / 2) * reach));
+            fl_line_style(0);
+        }
+}
+
+void SceneCanvas::drawLabels() {
+    // Ingombri degli elementi (come rettangoli) e posizione preferita dell'etichetta: sotto.
+    struct Item {
+        const SceneElement* e;
+        int cx, cy, radius, tw;
+        std::string text;
+    };
+    std::vector<Item> items;
+    std::vector<LabelBox> bodies;
+    fl_font(FL_HELVETICA_BOLD, 11);
+    for (const auto& e : scene_.elements()) {
+        Item it;
+        it.e = &e;
+        it.cx = toPxX(e.x);
+        it.cy = toPxY(e.y);
+        it.radius = std::max(16, static_cast<int>(std::max(e.widthM(), e.depthM()) / 2 * scale_) + 8);
+        it.text = e.name;
+        if (e.info().emitsLight) {
+            char p[24];
+            std::snprintf(p, sizeof p, "  %.0f%%", e.powerPct);
+            it.text += p;
+        }
+        it.tw = static_cast<int>(fl_width(it.text.c_str())) + 14;
+        items.push_back(it);
+        const int br = std::max(10, it.radius - 6);
+        bodies.push_back({it.cx - br, it.cy - br, 2 * br, 2 * br});
+    }
+    // Prima l'elemento selezionato, poi gli altri nell'ordine della scena.
+    std::stable_sort(items.begin(), items.end(), [&](const Item& a, const Item& b) {
+        return (a.e->id == selectedId_) > (b.e->id == selectedId_);
+    });
+    std::vector<LabelBox> placed;
+    for (const auto& it : items) {
+        const int lh = 18;
+        const LabelBox cands[] = {
+            {it.cx - it.tw / 2, it.cy + it.radius + 4, it.tw, lh},           // sotto
+            {it.cx - it.tw / 2, it.cy - it.radius - 4 - lh, it.tw, lh},      // sopra
+            {it.cx + it.radius + 4, it.cy - lh / 2, it.tw, lh},              // a destra
+            {it.cx - it.radius - 4 - it.tw, it.cy - lh / 2, it.tw, lh},      // a sinistra
+            {it.cx - it.tw / 2, it.cy + it.radius + 4 + lh + 2, it.tw, lh},  // più in basso
+            {it.cx - it.tw / 2, it.cy - it.radius - 6 - 2 * lh, it.tw, lh},  // più in alto
+            {it.cx + it.radius + 4, it.cy + lh / 2 + 2, it.tw, lh},          // in basso a destra
+            {it.cx - it.radius - 4 - it.tw, it.cy + lh / 2 + 2, it.tw, lh},  // in basso a sinistra
+        };
+        int best = 0, bestCost = -1;
+        for (int c = 0; c < static_cast<int>(sizeof cands / sizeof cands[0]); ++c) {
+            int cost = 0;
+            for (const auto& p : placed) cost += 4 * cands[c].overlapArea(p);
+            for (size_t k = 0; k < bodies.size(); ++k)
+                if (&scene_.elements()[k] != it.e) cost += cands[c].overlapArea(bodies[k]);
+            cost += c * 2;  // a parità, la posizione più vicina a quella abituale
+            if (bestCost < 0 || cost < bestCost) best = c, bestCost = cost;
+            if (cost == c * 2 && c == 0) break;
+        }
+        const LabelBox& b = cands[best];
+        placed.push_back(b);
+        const bool sel = it.e->id == selectedId_;
+        theme::roundedRect(b.x, b.y + 1, b.w, b.h, 9, fl_rgb_color(205, 208, 215));
+        theme::roundedRect(b.x, b.y, b.w, b.h, 9, sel ? theme::accent() : FL_WHITE);
+        theme::roundedFrame(b.x, b.y, b.w, b.h, 9, sel ? theme::accent() : fl_rgb_color(205, 210, 220));
+        fl_color(sel ? FL_WHITE : theme::text());
+        fl_draw(it.text.c_str(), b.x, b.y, b.w, b.h, FL_ALIGN_CENTER);
+    }
+}
+
+bool SceneCanvas::adjustPower(double delta) {
+    SceneElement* e = scene_.find(selectedId_);
+    if (!e || !e->info().emitsLight) return false;
+    e->powerPct = std::clamp(std::round((e->powerPct + delta) / 5.0) * 5.0, 1.0, 100.0);
+    changed();
+    return true;
 }
 
 void SceneCanvas::drawShootPoint(const SceneElement& e, bool sel) {
@@ -721,14 +954,7 @@ void SceneCanvas::drawElement(const SceneElement& e, bool sel) {
         fl_arc(cx - radius, cy - radius, 2 * radius, 2 * radius, 0, 360);
         fl_line_style(0);
     }
-    fl_font(FL_HELVETICA_BOLD, 11);
-    const int tw = static_cast<int>(fl_width(e.name.c_str())) + 14;
-    const int ty = cy + radius + 4;
-    theme::roundedRect(cx - tw / 2, ty + 1, tw, 18, 9, kShadow);
-    theme::roundedRect(cx - tw / 2, ty, tw, 18, 9, sel ? theme::accent() : FL_WHITE);
-    theme::roundedFrame(cx - tw / 2, ty, tw, 18, 9, sel ? theme::accent() : fl_rgb_color(205, 210, 220));
-    fl_color(sel ? FL_WHITE : theme::text());
-    fl_draw(e.name.c_str(), cx - tw / 2, ty, tw, 18, FL_ALIGN_CENTER);
+    // L'etichetta si disegna dopo tutti gli elementi (drawLabels).
 }
 
 // Mappa della luce sul piano (calcolata da ComputeBackend su GPU o CPU), sovrapposta allo sfondo.
@@ -970,23 +1196,27 @@ void SceneCanvas::drawRulers() {
 void SceneCanvas::draw() {
     if (!viewInitialized_) resetView();
     fl_push_clip(x(), y(), w(), h());
-    if (showLightMap_)
+    if (showLightMap_) {
         drawLightMap();
-    else
-        drawBackground();
-    drawGrid();
+        drawGrid();
+        // Sopra la mappa della luce: campo inquadrato e fasci come semplice indicazione.
+        for (const auto& e : scene_.elements()) {
+            if (e.kind == ElementKind::ShootPoint) drawCone(e);
+            else if (e.info().emitsLight) drawBeam(e);
+        }
+    } else {
+        // Sfondo, fasci e campo inquadrato sommati in un'unica immagine, sotto a tutti gli elementi.
+        drawLightLayer();
+        drawGrid();
+    }
 
     // Prima fondali, poi luci/schermi, poi soggetti e fotocamera in primo piano.
     const ElementCategory order[] = {ElementCategory::Backdrop, ElementCategory::Screen, ElementCategory::Light,
                                      ElementCategory::Prop, ElementCategory::Subject, ElementCategory::Camera};
-    // Primo passaggio: campo inquadrato e fasci di luce, sotto a tutti gli elementi.
-    for (const auto& e : scene_.elements()) {
-        if (e.kind == ElementKind::ShootPoint) drawCone(e);
-        else if (e.info().emitsLight) drawBeam(e);
-    }
     for (auto cat : order)
         for (const auto& e : scene_.elements())
             if (e.info().category == cat) drawElement(e, e.id == selectedId_);
+    drawLabels();
 
     if (scene_.elements().empty()) {
         fl_color(fl_rgb_color(140, 145, 155));
@@ -994,7 +1224,7 @@ void SceneCanvas::draw() {
         const char* msg = "Trascina qui luci, schermi, soggetti e il punto di scatto dall'elenco a sinistra";
         fl_draw(msg, x(), y() + h() / 2 - 20, w(), 20, FL_ALIGN_CENTER);
         fl_font(FL_HELVETICA, 12);
-        fl_draw("Clic per selezionare  \xC2\xB7  trascina per spostare  \xC2\xB7  rotellina per ruotare  \xC2\xB7  Ctrl+rotellina per lo zoom  \xC2\xB7  tasto destro: metro  \xC2\xB7  trascina dai righelli per una guida",
+        fl_draw("Clic per selezionare  \xC2\xB7  trascina per spostare  \xC2\xB7  rotellina per ruotare  \xC2\xB7  Alt+rotellina o +/- per la potenza delle luci  \xC2\xB7  Ctrl+rotellina per lo zoom  \xC2\xB7  tasto destro: metro  \xC2\xB7  trascina dai righelli per una guida",
                 x(), y() + h() / 2 + 6, w(), 20, FL_ALIGN_CENTER);
     }
     if (dropX_ >= 0) {
@@ -1018,6 +1248,7 @@ void SceneCanvas::draw() {
     }
     if (showRulers_) drawRulers();
     fl_pop_clip();
+    if (onDrawn) onDrawn();
 }
 
 }  // namespace ph

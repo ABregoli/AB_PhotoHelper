@@ -10,6 +10,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace ph {
 
@@ -34,6 +35,8 @@ public:
 
     std::function<void(int)> onSelectionChanged;
     std::function<void()> onSceneChanged;
+    // Chiamata alla fine di ogni disegno (per ridisegnare i riquadri sovrapposti al piano).
+    std::function<void()> onDrawn;
 
     int handle(int event) override;
     void draw() override;
@@ -51,6 +54,13 @@ private:
     void drawShootPoint(const SceneElement& e, bool sel);
     void drawCone(const SceneElement& e);
     void drawBeam(const SceneElement& e);
+    // Sfondo, fasci di luce e campo inquadrato calcolati in un'unica immagine, sommando i fasci
+    // invece di dipingerli uno sopra l'altro (niente bordi netti dove si sovrappongono).
+    void drawLightLayer();
+    // Etichette degli elementi, disposte in modo da non coprirsi tra loro né coprire gli elementi.
+    void drawLabels();
+    // Cambia la potenza della luce selezionata (in punti percentuali); false se non è una luce.
+    bool adjustPower(double delta);
     void addFromDrop(const char* text, int px, int py);
     void drawRulers();
     void drawGuides();
@@ -73,6 +83,8 @@ private:
     int panStartX_ = 0, panStartY_ = 0, panOrigX_ = 0, panOrigY_ = 0;
     int dropX_ = -1, dropY_ = -1;
     std::string overlay_;
+    std::vector<double> layerKey_;      // parametri con cui è stata calcolata l'immagine dei fasci
+    std::vector<unsigned char> layer_;  // RGB, dimensione del widget
     bool showLightMap_ = false;
     std::string lastMapBackend_;
     bool showRulers_ = true;
