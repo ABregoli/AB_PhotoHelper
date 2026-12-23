@@ -1,135 +1,119 @@
 # photoHelper (AB_PhotoHelper)
 
-Applicazione desktop in **C++17 / FLTK** che aiuta il fotografo a scegliere le impostazioni della fotocamera.
-Si disegna il set visto dall'alto (luci, schermi, fondali, soggetti e punto di scatto) e il motore AI calcola
-diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigliate.
+[![Build](https://github.com/ABregoli/AB_PhotoHelper/actions/workflows/build.yml/badge.svg)](https://github.com/ABregoli/AB_PhotoHelper/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/ABregoli/AB_PhotoHelper?include_prereleases)](https://github.com/ABregoli/AB_PhotoHelper/releases/latest)
+
+Applicazione desktop in **C++17 / FLTK** che aiuta il fotografo a scegliere le impostazioni della
+fotocamera. Si disegna il set visto dall'alto (luci, schermi, fondali, soggetti, oggetti di scena e
+punto di scatto) e photoHelper calcola diaframma, tempo, ISO, bilanciamento del bianco e le altre
+impostazioni consigliate. Mostra in anteprima la foto che ne risulterebbe e analizza le foto già
+scattate. Funziona tutto sul PC, anche senza Internet.
 
 ![photoHelper](docs/screenshot.png)
 
+- **Scarica**: [ultima release](https://github.com/ABregoli/AB_PhotoHelper/releases/latest)
+  (`photoHelper-windows-x64.exe` per Windows, `photoHelper-linux-x64` per Linux; un solo file, niente
+  installazione).
+- **Guida d'uso**: [docs/GUIDA.md](docs/GUIDA.md), con il flusso di lavoro passo per passo e tutte le
+  scorciatoie da tastiera.
+- **Assistente AI locale**: [tools/ai/README.md](tools/ai/README.md).
+- **Catalogo online dell'attrezzatura**: [catalog/README.md](catalog/README.md).
+
 ## Funzionalità
 
-- **Piano di lavoro** con griglia in metri: gli elementi si aggiungono trascinandoli (drag and drop)
-  dall'elenco a sinistra, oppure con doppio clic.
-  - clic per selezionare, trascinamento per spostare (Maiusc = aggancio a 25 cm)
-  - rotellina per ruotare l'elemento selezionato (Maiusc = passi di 1°)
-  - Ctrl + rotellina per lo zoom, trascinamento su area vuota per spostare la vista
-  - Canc per eliminare
-- **Elementi**: pannello LED, softbox, ombrello, flash, ring light, finestra, schermo/monitor, pannello
-  diffusore, pannello riflettente, bandiera nera, fondale, green screen, persona, gruppo, prodotto,
-  punto di scatto (fotocamera + obiettivo, con il campo inquadrato disegnato sul piano).
-- **Pannello Caratteristiche** a destra: proprietà modificabili e scheda tecnica dell'elemento selezionato.
-- **Pannelli ancorabili**: ogni pannello (Elementi, Caratteristiche, Impostazioni consigliate) può essere
-  *Ancorato* (sempre aperto) oppure *Auto* (si riduce a una linguetta e si apre al passaggio del mouse),
-  oppure chiuso con × e riaperto dal menu **Visualizza** (F9, F10, F11).
-- **Database attrezzatura**: 20 fotocamere economiche tra le più diffuse (Canon, Nikon, Sony, Fujifilm,
-  Panasonic, OM System) e 38 obiettivi compatibili (kit, fissi luminosi, tele economici).
-  I valori sono indicativi, in `src/core/Equipment.cpp`.
-- **Immagini dell'attrezzatura**: ogni elemento dell'elenco ha la sua icona; il pannello Caratteristiche
-  mostra la fotocamera con l'obiettivo montato, disegnata in proporzione ai dati reali (reflex o
-  mirrorless, lunghezza e diametro dell'obiettivo da focale e apertura).
-- **Catalogo illustrato** (menu *Attrezzatura*, Ctrl+K): schede di tutte le fotocamere e degli obiettivi
-  compatibili con dati e prezzo; un clic monta la scelta sul punto di scatto.
-- **Grafica curata**: pulsanti e campi arrotondati, intestazioni sfumate, oggetti sul piano con ombre,
-  sfumature e fasci di luce che si attenuano con la distanza, sfondo "da studio".
-- **Righelli e guide** (menu *Visualizza*, Ctrl+Maiusc+R): righelli in metri sul bordo del piano, con
-  tacche che si adattano allo zoom. Trascinando da un righello si inserisce una guida (orizzontale dal
-  righello in alto, verticale da quello a sinistra); gli elementi si agganciano alle guide, che si
-  spostano trascinandole e si eliminano riportandole sul righello. Le guide sono salvate nella scena.
-  Con il tasto destro si usa il **metro**: distanza e angolo tra due punti o tra due elementi.
-- **Mappa della luce** (menu *Visualizza*, Ctrl+L): EV su tutto il piano, calcolato pixel per pixel.
-- **Elaborazione su GPU** (menu *Elaborazione*): Automatica, Solo CPU o GPU (OpenCL). OpenCL viene
-  caricato a runtime dai driver della scheda video: se manca, l'app usa la CPU senza errori.
-  CPU e GPU eseguono lo stesso codice (`src/ai/ComputeKernels.cl.h`). Sulla GPU gira anche il ray
-  tracing dell'**anteprima dello scatto** (`src/ai/ShotKernel.cl`: geometria, manichini, ombre e luci,
-  un pixel per thread della scheda video); sfocato, mosso e rumore restano sulla CPU, in parallelo.
-  In *Automatica* l'anteprima usa la GPU se è una vera scheda video, in *GPU (OpenCL)* sempre; sotto
-  l'immagine è indicato dove è stata calcolata e in quanto tempo.
-- **Catalogo luci e lampadine** (Attrezzatura, Ctrl+Maiusc+K): illuminatori, flash, ring light, tubi
-  fluorescenti, lampadine e strisce LED di una ventina di produttori (Godox, Aputure, Nanlite, Neewer,
-  Profoto, Elinchrom, Philips, Osram, Ledvance, IKEA...), filtrabili per produttore. Un clic applica il
-  modello alla luce selezionata (tipo, lux a 1 m o numero guida, temperatura colore) o la aggiunge al piano;
-  si possono aggiungere e modificare fonti luminose con la loro scheda e foto.
-- **Catalogo aggiornabile**: *Aggiorna catalogo* scarica da questo repository `catalog/catalogo.txt` con
-  fotocamere, obiettivi e luci nuove o corrette; le voci personalizzate e le modifiche restano.
-  `photoHelper --esporta-catalogo catalogo.txt` rigenera il file dalle voci di serie.
-- **Inquadratura sul piano**: un riquadro nell'angolo del piano mostra un'anteprima leggera di ciò che
-  inquadra la fotocamera con le impostazioni consigliate, aggiornata mentre sposti gli elementi
-  (Visualizza → Anteprima dell'inquadratura; doppio clic per l'anteprima completa).
-- **Potenza delle luci**: senza selezione, nel pannello *Caratteristiche* c'è un cursore per ogni luce e
-  uno per regolarle tutte insieme; sul piano Alt+rotellina o i tasti + e - cambiano la potenza della luce
-  selezionata, indicata anche nella sua etichetta. I fasci di luce si sommano e sfumano tra loro e le
-  etichette si dispongono in modo da non coprirsi.
-- **Assistente AI locale** (menu *Scatto*, Ctrl+J): un modello linguistico eseguito sul PC con
-  [llama.cpp](https://github.com/ggml-org/llama.cpp), incluso nell'eseguibile (nessuna DLL, nessun
-  servizio in rete). Il **modello mini** (`models/photohelper-mini.gguf`, circa 7 MB) è stato
-  addestrato da zero su 50.000 scene risolte dal motore a regole: legge la scena e risponde con
-  diaframma, tempo, ISO, bilanciamento e messa a fuoco, e l'app confronta la risposta con il motore.
-  Si può caricare qualunque modello GGUF: con un modello instruct (o uno messo a punto con
-  `tools/ai/finetune_lora.py`) funziona anche la *Domanda libera*, con la scena come contesto.
-  Due **preset**, ognuno con il suo modello: *Veloce* (modello mini, solo le impostazioni in meno di
-  un secondo) e *Dettagliato* (modello grande: impostazioni più una spiegazione su luci, alternative
-  e rischi; senza modello grande mostra l'analisi completa del motore a regole).
-- **Dataset personale e addestramento**: ogni foto analizzata (EXIF, correzioni dell'analisi e il tuo
-  **gradimento** da 1 a 5) entra in un dataset personale; dopo 50 foto nuove l'app propone di
-  riaddestrare il modello mini, in background dentro l'app (llama.cpp, pochi minuti). Le foto gradite
-  insegnano le impostazioni usate, le altre quelle corrette. Il dataset si esporta anche per mettere
-  a punto un modello grande sulla GPU. Menu *Scatto → Dataset personale e addestramento*.
-  Dataset e script di addestramento in [`tools/ai`](tools/ai/README.md)
-  (`photoHelper --genera-dataset dataset.jsonl 50000`).
+### Il piano di lavoro
 
-![Assistente AI locale](docs/assistente.png)
-- **Libreria modificabile**: nel catalogo si aggiungono, duplicano, modificano ed eliminano fotocamere e
-  obiettivi con una scheda dei parametri (sensore, ISO, stabilizzazione, tempi, focale, apertura,
-  prezzo...) e una foto personalizzata (PNG, JPEG, BMP, GIF). Le modifiche sono salvate in
-  `library.txt` nella cartella utente (`%APPDATA%\photoHelper` su Windows, `~/.config/photoHelper` su
-  Linux) e le voci di serie modificate si possono ripristinare.
-- **Luci commerciali**: neon / tubo fluorescente (4000 K, con la tipica dominante verde), lampadina a
-  incandescenza (2700 K), lampadina LED (3000 K) e striscia LED. Le lampadine nude illuminano in tutte le
-  direzioni; temperatura colore regolabile da 2000 a 8000 K. I valori di luce sono quelli realistici
-  di una lampada di casa (molto più bassi di una luce fotografica). Il motore avvisa dello
-  **sfarfallio** di neon e LED con tempi più rapidi di 1/100 s, della dominante verde dei neon e della
-  resa cromatica (CRI) inferiore.
-- **Oggetti di scena** (categoria nell'elenco): **leggio per spartiti** (altezza regolabile, con
-  spartito) e **oggetto personalizzato** (parallelepipedo o cilindro, larghezza, profondità, altezza e
-  colore scelti nel pannello Caratteristiche). Compaiono sul piano, nell'anteprima 3D e nel file della
-  scena.
-- **Ambienti** (menu *File → Nuova scena da ambiente* o pannello Caratteristiche): studio, campo al sole
-  e al tramonto, bosco, spiaggia, chiesa, interno casa di giorno e di sera, cantina, ufficio, palestra,
-  teatro, concerto, matrimonio, città di notte. Ogni ambiente imposta luce ambiente e temperatura colore
-  e prepara una scena tipica.
-- **Anteprima dello scatto** (menu *Scatto*, Ctrl+R): la scena vista dal punto di scatto, con le
-  impostazioni consigliate o scelte a mano. Si vede il **JPEG della fotocamera** (curva, saturazione,
-  riduzione rumore, nitidezza, alte luci tagliate), il **RAW** con sviluppo neutro (circa 1 stop in più
-  nelle alte luci, esposizione e bianco correggibili dopo lo scatto) oppure i due affiancati con un
-  divisore trascinabile. Simula profondità di campo, mosso, rumore ISO e dominanti di colore.
-  Risoluzione fino a 4K (3840 px, predefinita Full HD 1920 px, oppure quella della finestra con
-  antialiasing 2x), zoom al 100% con doppio clic, salvataggio dell'immagine alla risoluzione scelta;
-  cambiando bilanciamento o sviluppo del RAW l'immagine si aggiorna senza rifare il rendering.
-  Le persone sono manichini senza volto modellati con superfici morbide (capelli, collo, spalle,
-  braccia, mani, abiti), con ombre morbide portate dalle luci e occlusione ambientale; il resto della
-  scena (fondali, pannelli, luci) è semplificato: non è un rendering fotorealistico.
-- **Analisi di una foto scattata** (menu *Scatto*, Ctrl+I, oppure `photoHelper foto.jpg`): carica un
-  JPEG, PNG, BMP o un RAW (CR2, CR3, NEF, ARW, DNG, ORF, RW2, RAF, PEF...; del RAW si analizza
-  l'anteprima JPEG incorporata), legge gli EXIF e misura esposizione, alte luci e ombre bruciate,
-  contrasto, dominante di colore, nitidezza e rumore. Propone le impostazioni per lo scatto successivo e
-  le modifiche all'attrezzatura (potenza o distanza della luce principale, riflettori, diffusori,
-  bilanciamento del bianco). *Applica le modifiche alla scena* aggiorna il piano; *Simula con le
-  impostazioni della foto* rifà l'anteprima con diaframma, tempo e ISO letti dagli EXIF.
-- **Salvataggio/apertura** delle scene (`.phs`, Ctrl+S / Ctrl+Maiusc+S, oppure `photoHelper scena.phs`). Il titolo della finestra mostra `*`
-  se ci sono modifiche non salvate e, prima di chiudere o di sostituire la scena, photoHelper chiede se
-  salvarle (Salva / Non salvare / Annulla).
-- **Preferenze ricordate** tra un avvio e l'altro: posizione e dimensione della finestra, pannelli
-  visibili/nascosti e ancorati/a scomparsa, righelli, mappa della luce, elaborazione CPU/GPU e, per
-  l'anteprima, vista, risoluzione, zoom e dimensione della finestra. Sono salvate alla chiusura in
-  `preferenze.txt` nella stessa cartella della libreria; per tornare ai valori iniziali basta
-  cancellare il file.
+- **Piano in metri** con griglia, righelli e guide. Gli elementi si aggiungono trascinandoli
+  dall'elenco a sinistra o con doppio clic, si spostano col mouse (Maiusc = aggancio a 25 cm), si
+  ruotano con la rotellina (Maiusc = passi di 1°) e si eliminano con Canc. Ctrl + rotellina fa lo zoom,
+  trascinando su un'area vuota si sposta la vista.
+- **Elementi**: pannello LED, softbox, ombrello, flash, ring light, finestra, neon, lampadina a
+  incandescenza, lampadina LED, striscia LED; schermo/monitor, diffusore, riflettore, bandiera nera;
+  fondale e green screen; persona, gruppo, prodotto; leggio per spartiti e oggetto personalizzato
+  (parallelepipedo o cilindro con misure e colore); punto di scatto (fotocamera + obiettivo, con il
+  campo inquadrato disegnato sul piano).
+- **Fasci di luce** che si attenuano con la distanza e si sommano tra loro; le etichette si dispongono
+  in modo da non coprirsi e quelle delle luci mostrano la potenza.
+- **Riquadro dell'inquadratura**: nell'angolo del piano un'anteprima leggera di ciò che vede la
+  fotocamera con le impostazioni consigliate, aggiornata mentre sposti gli elementi. Si riduce con un
+  clic sulla barra, cambia dimensione col quadratino, doppio clic apre l'anteprima completa.
+- **Potenza delle luci**: senza selezione, il pannello *Caratteristiche* ha un cursore per ogni luce e
+  uno per regolarle tutte insieme; sul piano Alt + rotellina o i tasti + e − regolano la luce selezionata.
+- **Mappa della luce** (Ctrl+L): EV su tutto il piano, calcolato pixel per pixel.
+- **Righelli e guide** (Ctrl+Maiusc+R): trascinando da un righello si crea una guida, gli elementi vi
+  si agganciano; col tasto destro si usa il **metro** (distanza e angolo tra due punti o elementi).
+- **Ambienti** (*File → Nuova scena da ambiente*): studio, campo al sole e al tramonto, bosco,
+  spiaggia, chiesa, interno casa di giorno e di sera, cantina, ufficio, palestra, teatro, concerto,
+  matrimonio, città di notte. Ognuno imposta luce ambiente e temperatura colore e prepara una scena
+  tipica.
+- **Pannelli ancorabili**: Elementi, Caratteristiche e Impostazioni consigliate possono essere
+  *Ancorati* (sempre aperti), *Auto* (una linguetta che si apre al passaggio del mouse) o chiusi e
+  riaperti dal menu *Visualizza* (F9, F10, F11).
 
-![Mappa della luce](docs/mappa-luce.png)
-![Catalogo](docs/catalogo.png)
+![Inquadratura sul piano](docs/inquadratura.png) ![Mappa della luce](docs/mappa-luce.png)
+
+### Attrezzatura e cataloghi
+
+- **Fotocamere e obiettivi** (Ctrl+K): 20 fotocamere economiche tra le più diffuse (Canon, Nikon,
+  Sony, Fujifilm, Panasonic, OM System) e 38 obiettivi compatibili, con scheda e prezzo indicativo. Un
+  clic monta la scelta sul punto di scatto, disegnato in proporzione ai dati reali.
+- **Luci e lampadine** (Ctrl+Maiusc+K): oltre 50 modelli di una ventina di produttori (Godox, Neewer,
+  Aputure, Nanlite, Elgato, Profoto, Elinchrom, Yongnuo, Canon, Nikon, Sony, Philips, Osram, Ledvance,
+  IKEA...), filtrabili per produttore: pannelli LED, COB con softbox o ombrello, flash, ring light,
+  neon, lampadine e strisce LED. Un clic applica il modello alla luce selezionata (tipo, lux a 1 m o
+  numero guida, temperatura colore) oppure lo aggiunge al piano. Nelle *Caratteristiche* di una luce c'è
+  il pulsante *Scegli il modello dal catalogo luci*.
+- **Libreria modificabile**: fotocamere, obiettivi e luci si aggiungono, duplicano, modificano ed
+  eliminano con una scheda dei parametri e una foto personalizzata (PNG, JPEG, BMP, GIF). Le voci di
+  serie modificate si possono ripristinare.
+- **Catalogo aggiornabile**: il pulsante *Aggiorna catalogo* (o *Attrezzatura → Aggiorna il catalogo
+  da Internet*) scarica [`catalog/catalogo.txt`](catalog/catalogo.txt) da questo repository con modelli
+  nuovi o corretti, senza installare una nuova versione. Le voci personalizzate e le modifiche restano.
+- **Luci commerciali**: neon (con la tipica dominante verde), incandescenza, LED; il motore avvisa
+  dello **sfarfallio** con tempi più rapidi di 1/100 s e della resa cromatica (CRI) inferiore.
+
+![Catalogo delle luci](docs/catalogo-luci.png)
+
+### Scatto e analisi
+
+- **Anteprima dello scatto** (Ctrl+R): la scena vista dal punto di scatto, come **JPEG della
+  fotocamera**, come **RAW** con sviluppo neutro o affiancati con un divisore trascinabile. Simula
+  profondità di campo, mosso, rumore ISO e dominanti di colore, fino a 4K. Le persone sono manichini
+  senza volto con ombre morbide e occlusione ambientale. Non è un rendering fotorealistico.
+- **Analisi di una foto scattata** (Ctrl+I, oppure `photoHelper foto.jpg`): JPEG, PNG, BMP o RAW (CR2,
+  CR3, NEF, ARW, DNG, ORF, RW2, RAF, PEF... tramite l'anteprima incorporata). Legge gli EXIF, misura
+  esposizione, alte luci e ombre bruciate, contrasto, dominante, nitidezza e rumore, e propone
+  impostazioni e modifiche all'attrezzatura da applicare alla scena con un clic.
+- **Gradimento**: a ogni foto analizzata si dà un voto da 1 a 5, che entra nel dataset personale.
+
 ![Anteprima dello scatto: RAW e JPEG affiancati](docs/anteprima.png)
 ![Analisi di una foto scattata](docs/analisi.png)
-- **Aggiornamento dall'applicazione**: menu *Aiuto → Controlla aggiornamenti* (e controllo silenzioso
-  all'avvio). Scarica l'eseguibile della nuova release da GitHub e lo sostituisce, poi riavvia.
+
+### Intelligenza artificiale
+
+- **Motore a regole** (pannello *Impostazioni consigliate*): fisica della luce, sistema esperto e
+  ottimizzazione su tutte le combinazioni diaframma/tempo/ISO. Deterministico e spiegabile.
+- **Assistente AI locale** (Ctrl+J): un modello linguistico eseguito sul PC con
+  [llama.cpp](https://github.com/ggml-org/llama.cpp), incluso nell'eseguibile. Due preset: *Veloce*
+  (modello mini da 7 MB, solo le impostazioni, in meno di un secondo) e *Dettagliato* (un modello GGUF
+  più grande, con la spiegazione). Si può caricare qualunque modello GGUF.
+- **Dataset personale e addestramento** (*Scatto → Dataset personale e addestramento*): dopo 50 foto
+  nuove l'app propone di riaddestrare il modello mini dentro l'app, in pochi minuti. Le foto gradite
+  insegnano le impostazioni usate, le altre quelle corrette.
+- **Elaborazione su GPU** (menu *Elaborazione*): Automatica, Solo CPU o GPU (OpenCL, caricato dai driver
+  a runtime). Sulla GPU girano la mappa della luce e il ray tracing dell'anteprima; senza OpenCL l'app
+  usa la CPU senza errori.
+
+![Assistente AI locale](docs/assistente.png)
+
+### Applicazione
+
+- **Scene** `.phs` (Ctrl+S, Ctrl+Maiusc+S, oppure `photoHelper scena.phs`). Prima di chiudere o di
+  sostituire una scena modificata, photoHelper chiede se salvarla.
+- **Preferenze ricordate**: finestra, pannelli, righelli, mappa della luce, riquadro dell'inquadratura,
+  elaborazione CPU/GPU, impostazioni dell'anteprima e dell'assistente.
+- **Aggiornamento dall'applicazione** (*Aiuto → Controlla aggiornamenti*, e controllo silenzioso
+  all'avvio): scarica l'eseguibile della nuova release da GitHub, lo sostituisce e riavvia.
 
 ## Il motore AI
 
@@ -137,25 +121,24 @@ diaframma, tempo, ISO, bilanciamento del bianco e le altre impostazioni consigli
 
 1. **Modello fisico della luce**: illuminamento sul soggetto con la legge dell'inverso del quadrato,
    orientamento delle luci, lato del soggetto visto dalla fotocamera (le luci dietro diventano luci di
-   contorno), attenuazione di diffusori e bandiere, luce rimbalzata dai pannelli riflettenti, luce ambiente;
+   contorno), attenuazione di diffusori e bandiere, luce rimbalzata dai riflettori, luce ambiente,
    numero guida per i flash.
-2. **Sistema esperto**: tempo di sicurezza a mano libera (focale equivalente e stabilizzazione), tempo per
-   congelare il movimento, profondità di campo richiesta dal soggetto, limite di diffrazione dal pixel pitch,
-   soglia di rumore ISO della fotocamera, sincro flash, regola dei 180° per il video, obiettivo dello scatto
-   (ritratto, prodotto, paesaggio, sport, evento, notturna, video).
+2. **Sistema esperto**: tempo di sicurezza a mano libera (focale equivalente e stabilizzazione), tempo
+   per congelare il movimento, profondità di campo richiesta, limite di diffrazione dal pixel pitch,
+   soglia di rumore ISO, sincro flash, regola dei 180° per il video, sfarfallio delle luci commerciali,
+   obiettivo dello scatto (ritratto, prodotto, paesaggio, sport, evento, notturna, video).
 3. **Ottimizzazione**: ogni regola è un termine di una funzione di costo; il motore valuta tutte le
-   combinazioni diaframma/tempo/ISO a 1/3 di stop disponibili per fotocamera e obiettivo e sceglie la
-   migliore, con alternative, affidabilità e consigli (filtri ND, luci miste, focale per il ritratto...).
+   combinazioni a 1/3 di stop disponibili per fotocamera e obiettivo e sceglie la migliore, con
+   alternative, affidabilità e consigli.
 
-È deterministico e spiegabile: non è un modello linguistico. Accanto c'è l'**assistente AI locale**
-(llama.cpp), un vero modello neurale addestrato sulle risposte di questo motore: vedi
+L'**assistente AI locale** è un vero modello neurale addestrato sulle risposte di questo motore: vedi
 [`tools/ai/README.md`](tools/ai/README.md).
 
 ## Compilazione
 
-Requisiti: CMake ≥ 3.16, compilatore C++17, FLTK 1.3.x (o 1.4.x), git (alla configurazione CMake
-scarica llama.cpp alla versione fissata in `PHOTOHELPER_LLAMA_TAG`; `-DPHOTOHELPER_LLAMA=OFF` per
-compilare senza l'assistente AI locale).
+Requisiti: CMake ≥ 3.16, compilatore C++17, FLTK 1.3.x (o 1.4.x), git. Alla configurazione CMake
+scarica llama.cpp alla versione fissata in `PHOTOHELPER_LLAMA_TAG`; con `-DPHOTOHELPER_LLAMA=OFF` si
+compila senza l'assistente AI locale.
 
 ### Linux
 
@@ -163,12 +146,12 @@ compilare senza l'assistente AI locale).
 sudo apt install cmake g++ libfltk1.3-dev
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build -j
-ctest --test-dir build          # test del motore
+ctest --test-dir build          # test
 ./build/photoHelper
 ```
 
-Eseguibile portabile con FLTK statico: aggiungere `-DPHOTOHELPER_STATIC_FLTK=ON`
-(servono anche `libxcursor-dev libxfixes-dev libxft-dev libxinerama-dev`).
+Eseguibile portabile con FLTK statico: `-DPHOTOHELPER_STATIC_FLTK=ON` (servono anche
+`libxcursor-dev libxfixes-dev libxft-dev libxinerama-dev`).
 
 ### Windows
 
@@ -186,29 +169,50 @@ Direttamente su Windows con MSYS2 (UCRT64): `pacman -S mingw-w64-ucrt-x86_64-{gc
 gli stessi comandi della sezione Linux. Con Visual Studio: `vcpkg install fltk` e
 `cmake -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake`.
 
+### Opzioni CMake
+
+| Opzione | Predefinito | Effetto |
+|---|---|---|
+| `PHOTOHELPER_LLAMA` | `ON` | Include l'assistente AI locale (llama.cpp) |
+| `PHOTOHELPER_LLAMA_TAG` | `b13581` | Versione di llama.cpp scaricata |
+| `PHOTOHELPER_STATIC_FLTK` | `OFF` | FLTK statico per un eseguibile Linux portabile |
+| `PHOTOHELPER_BUILD_TESTS` | `ON` | Compila i test |
+| `PHOTOHELPER_UPDATE_REPO` | `ABregoli/AB_PhotoHelper` | Repository per gli aggiornamenti e il catalogo online |
+
+### Riga di comando
+
+```
+photoHelper [scena.phs | foto.jpg]                     apre una scena o analizza una foto
+photoHelper --genera-dataset dataset.jsonl [n] [seme]  dataset per addestrare il modello locale
+photoHelper --esporta-catalogo catalogo.txt            scrive le voci di serie nel formato del catalogo
+```
+
 ## Rilasciare una nuova versione
 
 1. Aggiornare `project(photoHelper VERSION x.y.z)` in `CMakeLists.txt` (facoltativo: la CI usa il tag).
-2. `git tag v1.1.0 && git push origin v1.1.0`, oppure dal sito GitHub *Releases → Draft a new release*
-   con tag `v1.1.0` e *Publish release*
-3. La GitHub Action compila Linux e Windows, esegue i test e pubblica la release con
-   `photoHelper-linux-x64`, `photoHelper-windows-x64.exe` e il modello `photohelper-mini.gguf`: le copie
-   già installate la proporranno come aggiornamento.
+2. Dal sito GitHub *Releases → Draft a new release*, con tag `v1.1.0`, e *Publish release*
+   (oppure `git tag v1.1.0 && git push origin v1.1.0`).
+3. La GitHub Action compila Linux e Windows (MinGW e MSVC), esegue i test e allega alla release
+   `photoHelper-linux-x64`, `photoHelper-windows-x64.exe` e `photohelper-mini.gguf`: le copie già
+   installate la proporranno come aggiornamento.
 
-> L'aggiornamento automatico legge `https://api.github.com/repos/ABregoli/AB_PhotoHelper/releases/latest`
-> senza credenziali, quindi funziona solo se il repository (o almeno le release) è **pubblico**.
-> Il repository si cambia con `-DPHOTOHELPER_UPDATE_REPO=utente/repo`.
+> L'aggiornamento legge `https://api.github.com/repos/ABregoli/AB_PhotoHelper/releases/latest` senza
+> credenziali, quindi funziona solo se il repository è **pubblico**. Per aggiornare solo il catalogo
+> dell'attrezzatura basta modificare [`catalog/catalogo.txt`](catalog/README.md) su `main`.
 
 ## Struttura
 
 ```
-src/core/     Equipment (database e libreria), Scene (modello e salvataggio), Locations (ambienti),
-              ShotRender (anteprima RAW/JPEG), PhotoAnalysis (EXIF e analisi foto), Updater
+src/core/     Equipment (fotocamere, obiettivi, luci, libreria e catalogo online), Scene, Locations,
+              ShotRender (anteprima RAW/JPEG), PhotoAnalysis (EXIF e analisi), Updater
 src/ai/       SettingsEngine (motore a regole), ComputeBackend e kernel OpenCL, LocalLlm (llama.cpp),
-              AiPrompt e AiDataset (testo della scena e dataset per il modello locale)
-src/ui/       MainWindow, DockPanel, PalettePanel, SceneCanvas, PropertiesPanel, ResultsPanel,
-              EquipmentCatalog, LibraryEditor, ImageCache, ShotPreviewWindow, AssistantWindow
-tests/        test del motore senza dipendenze esterne
-tools/        generatore del dataset; tools/ai: addestramento del modello mini e fine-tuning LoRA
+              AiPrompt, AiDataset, PersonalDataset e LocalTrainer (dataset e addestramento)
+src/ui/       MainWindow, DockPanel, PalettePanel, SceneCanvas, CameraPreviewBox, PropertiesPanel,
+              ResultsPanel, EquipmentCatalog, LibraryEditor, ImageCache, ShotPreviewWindow,
+              AssistantWindow, PersonalTrainingWindow, Theme e Icons
+tests/        test del motore e del modello dati, senza dipendenze esterne
+tools/ai/     addestramento del modello mini e fine-tuning LoRA
 models/       photohelper-mini.gguf (modello AI locale)
+catalog/      catalogo.txt, scaricato dall'app con "Aggiorna catalogo"
+docs/         guida d'uso e immagini
 ```
